@@ -195,6 +195,7 @@ function buildSchema() {
       cage: foff(GM, 'CageOpenTimeVar'),
       rating: foff(GM, 'RestaurantRatingVar'),
       mode: foff(GM, 'GameModeVar'),
+      visibility: foff(GM, 'LobbyVisibilityVar'),
       players: foff(GM, 'AllPlayerControllers'),
       rats: foff(GM, 'RatControllers'),
       chefs: foff(GM, 'ChefControllers'),
@@ -699,7 +700,7 @@ function applyAll(info) {
     }
 
     // 交互距离倍率 (local raycast only)
-    scaleField('rat-interact', rat, R.interact, cfg.rat_interact);
+    if (jobKind!==2) scaleField('rat-interact', rat, R.interact, cfg.rat_interact);
 
     moveFlight(rat, R.velocity, mov, M.gravity, info.ratState === 0);
     if (flying && Math.abs(lift) > 0) writeU8(rat, R.wasDropped, 1);
@@ -750,6 +751,7 @@ var tickCount = 0, lastTickError = '', lastStatusAt = 0, lastNotReady = 0;
 function buildStatus(info) {
   var s = {
     type: 'status', ready: true, tick: tickCount, flying: !!flying,
+    privateRoom: !!info.gm && nvReadS32(nvAt(info.gm, schema.gm.visibility))===1,
     mode: info.gm ? nvReadS32(nvAt(info.gm, schema.gm.mode)) : -1,
     state: info.state, stateName: info.stateName,
     isServer: info.isServer, isHost: info.isHost,
@@ -760,6 +762,10 @@ function buildStatus(info) {
   if (info.hunger !== null) s.hunger = Math.round(info.hunger * 100);
   if (info.sprint !== null) s.sprint = Math.round(info.sprint * 100);
   if (info.ratState !== null) s.ratState = info.ratState;
+  if (info.state===3 && (s.privateRoom || s.isServer)) {
+    if (taskInfo) s.tasks = taskInfo;
+    if (jobKind) s.exploreJob = jobKind;
+  }
   return s;
 }
 
@@ -948,16 +954,147 @@ function nextUpdate(fn) {
   });
 }
 
+// Optional single-player / private room tools. Loaded only on first use.
+var explorePath = "__RAT_EXPLORE_PATH__";
+var exploreMethods = null, markerBits = 0, jobKind = 0, badgeUntil = 0, taskInfo = null;
+function unpackTasks(bits) {
+  var first = bits & 31, second = (bits >>> 5) & 31, clue = bits >>> 10;
+  var ids = [first,second].filter(function(n){return n>0 && n<=19;}).map(function(n){return n-1;});
+  return {ids:ids, code:ids.indexOf(2)>=0 && clue>0 && clue<=10000 ? ('0000'+(clue-1)).slice(-4) : ''};
+}
+function loadExplore() {
+  if (exploreMethods) return;
+  var assembly = A.domainAssemblyOpen(domain, cs(explorePath));
+  if (!assembly || assembly.isNull()) throw new Error('缺少探索组件，请检查 RatExplore23.dll');
+  var img = A.assemblyGetImage(assembly);
+  if (!img || img.isNull()) throw new Error('无法读取探索组件');
+  var cls = A.classFromName(img, cs('RatTrainer'), cs('Explore'));
+  if (!cls || cls.isNull()) throw new Error('组件与当前游戏不兼容');
+  var run = A.classGetMethod(cls, cs('Run'), 1);
+  var pulse = A.classGetMethod(cls, cs('Pulse'), 1);
+  if (run.isNull() || pulse.isNull()) throw new Error('探索组件版本不匹配');
+  exploreMethods = {Run:run, Pulse:pulse};
+}
+function invokeExplore(method, value) {
+  var arg = Memory.alloc(4), argv = Memory.alloc(Process.pointerSize), exc = Memory.alloc(Process.pointerSize);
+  arg.writeS32(value);
+  argv.writePointer(arg);
+  exc.writePointer(NULL);
+  var boxed = A.runtimeInvoke(exploreMethods[method], NULL, argv, exc);
+  if (!exc.readPointer().isNull() || !boxed || boxed.isNull()) throw new Error('探索组件执行异常，请检查游戏版本');
+  return A.objectUnbox(boxed).readS32();
+}
+function exploreFlags(raw) {
+  var radius = Math.round(num(raw.explore_range, 5, 100, 30));
+  return (radius << 8) | (raw.show_players ? 1 : 0) | (raw.show_food ? 2 : 0) | (raw.show_goals ? 4 : 0) | (raw.team_share ? 8 : 0);
+}
+function exploreResult(code, cmd) {
+  if (code===200) {
+    var rows=[];
+    for (var i=0; i<9; i++) rows.push(String(invokeExplore('Run',10+i)));
+    if (!rows.every(function(r){return /^[1-9]{9}$/.test(r);})) return {ok:false,err:'题面已变化，请重试'};
+    return {ok:true,grid:rows,msg:'本机答案已显示，再按快捷键收起'};
+  }
+  if (code===201) return {ok:true,msg:'已发起普通拾取，等待游戏同步'};
+  if (code===203) return {ok:true,job:cmd,msg:cmd===1 ? '逐格填写中，再按一次可停止' : '正在瞄准食物，等待游戏确认'};
+  if (code===204) return {ok:true,msg:'游戏已确认数独完成'};
+  if (code===205) return {ok:true,msg:'游戏已确认拿到食物'};
+  if (code===206) return {ok:true,msg:'已停止，已同步的操作会保留'};
+  var errors = ['','仅限单人或私人对局中使用','需要操控清醒的老鼠',
+    '未找到未完成的 9×9 数独','题面无效或求解超时，棋盘未修改','数独已经填好',
+    '游戏未通过数独校验','请先放下手里的物品','被抓住或躲藏时无法吸取',
+    '范围内没有可拾取的无毒食物','无法启动透视标记','游戏未确认拾取，请检查手持物品',
+    '对局已变化，探索助手已关闭','协作未就绪，请确认双方均已开启并重试',
+    '请用第一人称对准范围内无遮挡的无毒食物','房主未回复，请确认双方版本与协作开关',
+    '对局或操作状态改变，已停止','数字同步超时或被改动，已暂停填写','请靠近棋盘并面向可填格，再次启动'];
+  if (code < 0) return {ok:false, err:errors[-code] || '操作未完成'};
+  if (cmd===1) return {ok:true,msg:'数独校验通过，已填入 '+code+' 格'};
+  return {ok:true,msg:cmd===2 ? '已将最近的无毒食物吸到手中' : '标记已启用'};
+}
+function stopMarkers() {
+  if (markerBits && exploreMethods) {
+    try { invokeExplore('Pulse', 0); } catch (_) {}
+  }
+  markerBits = jobKind = badgeUntil = 0;
+  taskInfo = null;
+}
+function exploreAction(cmd, raw) {
+  var flags = exploreFlags(raw);
+  return nextUpdate(function() {
+    var gm = gmInstance();
+    if (!gm || nvReadS32(nvAt(gm,schema.gm.state))!==3)
+      return exploreResult(-1,cmd);
+    loadExplore();
+    if (jobKind && cmd && cmd !== jobKind) return {ok:false,err:'请先停止当前操作'};
+    if (jobKind || Date.now()<badgeUntil) flags |= 16;
+    invokeExplore('Pulse',flags);
+    var code = invokeExplore('Run',cmd);
+    if (code===202) return waitForHost(cmd);
+    if (code===203) { jobKind = cmd; markerBits = (flags & 15) | 16; }
+    if (code===206) { jobKind = 0; badgeUntil = Date.now()+1800; }
+    if (jobKind && code!==203 && cmd!==0) jobKind = 0;
+    var result = exploreResult(code, cmd);
+    if (cmd===0 && result.ok) markerBits = flags & 15;
+    return result;
+  });
+}
+function waitForHost(cmd) {
+  var deadline = Date.now()+1900;
+  return new Promise(function(resolve) {
+    function check() {
+      try {
+        var code=invokeExplore('Pulse',-1);
+        if (code!==202) return resolve(exploreResult(code,cmd));
+        if (Date.now()>=deadline) return resolve(exploreResult(-15,cmd));
+        setTimeout(check,60);
+      } catch (_) { resolve(exploreResult(-10,cmd)); }
+    }
+    check();
+  });
+}
+function syncMarkers(raw) {
+  var flags = exploreFlags(raw);
+  if (jobKind) {
+    var state = invokeExplore('Pulse',-2);
+    if (state < 300) {
+      var result = exploreResult(state || -16,jobKind);
+      jobKind = 0;
+      badgeUntil = Date.now()+1800;
+      send({type:'exploreDone',msg:result.msg || result.err});
+    }
+  }
+  if (jobKind || Date.now()<badgeUntil) flags |= 16;
+  if (!(flags & 31)) {
+    stopMarkers();
+    return {ok:true};
+  }
+  if (!markerBits) return exploreAction(0,raw);
+  var status = invokeExplore('Pulse',flags);
+  if (status < 0) {
+    stopMarkers();
+    return exploreResult(status,0);
+  }
+  markerBits = flags & 31;
+  taskInfo = (flags & 4) ? unpackTasks(invokeExplore('Pulse',-3)) : null;
+  return {ok:true};
+}
+
 rpc.exports = {
   ping: function () { return 'pong'; },
+  explore: function(cmd,raw) {
+    if (cmd !== 1 && cmd !== 2) return {ok:false, err:'未知操作'};
+    return exploreAction(cmd,raw);
+  },
   setConfig: function (raw) {
     if (!initialized) { try { init(); } catch (e) { return { ok: false, err: String(e && e.message ? e.message : e) }; } }
     cfg = sanitizeCfg(raw);
     lastCfgAt = Date.now();
     firstCfgSeen = true;
-    return { ok: true };
+    try { return syncMarkers(raw || {}); }
+    catch(e) { stopMarkers(); return {ok:false, err:String(e)}; }
   },
   resetAll: function () {
+    stopMarkers();
     if (pendingAction) pendingAction({ok:false, err:"已取消"});
     cfg = defaultCfg();
     lastCfgAt = Date.now();

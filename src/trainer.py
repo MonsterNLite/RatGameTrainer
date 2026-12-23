@@ -27,7 +27,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget, QSystemTrayIcon
 from art import sprite, glow, panorama
-from worker import FridaWorker, DEFAULT_CONFIG, HOST_ONLY_KEYS, setup_logging, resource_path, VERSION
+from worker import FridaWorker, DEFAULT_CONFIG, MARKERS, HOST_ONLY_KEYS, setup_logging, resource_path, VERSION
 
 W, H = 962, 702
 TEXT, SUB, DIM = "#f4f8ff", "#bbcadd", "#9caec6"
@@ -41,6 +41,7 @@ PAGES = [
     ("room", "房间控制"),
     ("layers", "方案管理"),
     ("settings", "偏好设置"),
+    ("eye", "探索助手"),
 ]
 KEYS = {
     "rat_god": "1",
@@ -55,7 +56,33 @@ KEYS = {
     "steady": "C",
     "free_cam": "V",
     "normal": "5",
+    "sudoku": "B",
+    "pull_food": "Q",
+    "show_players": "X",
 }
+# Order matches GameGoal. Only the current two goals are sent by the helper.
+GOAL_INFO = (
+    ("洗手间", "堵住男厕马桶", "前往男厕，寻找可以堵住马桶的物品"),
+    ("储藏室", "咬断电缆", "找到配电箱，完成电缆谜题"),
+    ("吧台", "打开保险箱", ""),
+    ("后办公室", "入侵电脑", "找到电脑并完成屏幕上的谜题"),
+    ("厨房", "让水槽溢出", "打开厨房的水龙头，让水溢出"),
+    ("后办公室", "偷走戒指", "在办公室寻找戒指并带走"),
+    ("多处地点", "触发捕鼠夹", "沿标记寻找尚未触发的夹子"),
+    ("吧台", "推倒瓶子", "到吧台上寻找可以推动的瓶子"),
+    ("洗手间", "让洗手池溢出", "打开洗手间的水龙头，让水溢出"),
+    ("洗手间", "堵住女厕马桶", "前往女厕，寻找可以堵住马桶的物品"),
+    ("餐厅大厅", "偷走预订牌", "在餐桌上寻找预订标牌"),
+    ("吧台", "放空啤酒", "找到啤酒龙头并放空啤酒"),
+    ("厨房", "按响铃铛", "前往厨房，找到传菜铃"),
+    ("后办公室", "播放磁带", "寻找磁带和播放设备"),
+    ("壁炉区", "拨打恶作剧电话", "在壁炉附近寻找电话"),
+    ("厨房", "安眠药", "前往厨房，查看安眠药交互点"),
+    ("餐厅大厅", "熄灭蜡烛", "沿餐桌寻找还在燃烧的蜡烛"),
+    ("入口", "触发警报", "在入口附近找到报警装置"),
+    ("厨房", "让燃气泄漏", "前往厨房，寻找燃气开关"),
+)
+
 NAMES = {
     "rat_god": "无敌锁血",
     "rat_sprint": "无限冲刺",
@@ -67,6 +94,13 @@ NAMES = {
     "cage_instant": "笼门秒开",
     "free_cam": "切换自由镜头",
     "normal": "恢复常规移动",
+    "sudoku": "速解数独",
+    "team_share": "房间协作",
+    "pull_food": "吸取食物",
+    "show_players": "角色透视",
+    "show_food": "食物透视",
+    "show_goals": "任务详情与笼子",
+    "explore_range": "探索半径",
     "reset": "重置全部",
     "steady": "稳定镜头",
     "fly_smooth": "平滑升降",
@@ -92,6 +126,7 @@ NAMES = {
     "chef": "厨师胜利",
 }
 LIMITS = {
+    "explore_range": (5, 100, 5),
     "rat_speed": (1, 5, 0.25),
     "chef_speed": (1, 5, 0.25),
     "rat_interact": (1, 5, 0.25),
@@ -201,6 +236,40 @@ class Hint(QWidget):
         p.end()
 
 
+class Answer(Hint):
+    def present(self, rows):
+        if len(rows) != 9 or not all(len(r) == 9 and r.isdigit() for r in rows):
+            return
+        self.rows = rows
+        bounds = (QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()).availableGeometry()
+        self.setGeometry(bounds.right() - 309, bounds.top() + 60, 286, 326)
+        self.show()
+        self.update()
+        self.timeout.start(90000)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setBrush(QColor("#f016253b"))
+        p.setPen(QColor("#6683efda"))
+        p.drawRoundedRect(QRectF(1, 1, 284, 324), 14, 14)
+        p.setPen(QColor(MINT))
+        p.setFont(font(15, True))
+        p.drawText(QRectF(18, 6, 252, 30), LEFT, "数独答案    /    本机预览")
+        p.setFont(font(17, True))
+        for y, row in enumerate(self.rows):
+            for x, val in enumerate(row):
+                rect = QRectF(17 + 28 * x, 40 + 28 * y, 27, 27)
+                even = (x // 3 + y // 3) % 2 == 0
+                p.fillRect(rect, QColor("#2047c9bc" if even else "#147b98c5"))
+                p.setPen(QColor(MINT if even else TEXT))
+                p.drawText(rect, CENTER, val)
+        p.setPen(QColor(SUB))
+        p.setFont(font(12))
+        p.drawText(QRectF(10, 292, 266, 30), CENTER, "再次求解可收起  ·  90 秒自动隐藏")
+        p.end()
+
+
 class Panel(QWidget):
     def __init__(self, offline=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Window)
@@ -238,8 +307,10 @@ class Panel(QWidget):
         self.previous = set()
         self.home_registered = False
         self.had_connection = False
+        self.sudoku_ack = False
         self.glass = False
         self.hint = Hint()
+        self.answer = Answer()
         self.events = queue.Queue()
         self.worker = None
         self.tray = None
@@ -307,6 +378,7 @@ class Panel(QWidget):
         self.clock.stop()
         self.release_home()
         self.hint.close()
+        self.answer.close()
         if self.tray:
             self.tray.hide()
         if self.worker:
@@ -323,11 +395,19 @@ class Panel(QWidget):
             self.slots = {k: normalized(v) for k, v in data["slots"].items() if k in ("1", "2", "3")}
             keys = data["keys"]
             if (
-                keys.keys() == KEYS.keys()
-                and len(set(keys.values())) == len(KEYS)
+                keys.keys() <= KEYS.keys()
+                and len(set(keys.values())) == len(keys)
                 and all(len(v) == 1 and v.isascii() and v.isalnum() for v in keys.values())
             ):
-                self.keys = keys
+                # Preserve existing bindings when introducing new default keys.
+                for k, preferred in KEYS.items():
+                    if k not in keys:
+                        keys[k] = next(
+                            v
+                            for v in preferred + "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                            if v not in keys.values()
+                        )
+                self.keys = {k: keys[k] for k in KEYS}
         except FileNotFoundError:
             pass
         except (ValueError, KeyError, AttributeError, TypeError, OSError):
@@ -368,6 +448,7 @@ class Panel(QWidget):
         if self.last_status and now - self.last_status > 3:
             self.state = {}
             self.last_status = 0
+            self.clear_explore()
             self.conn = "等待响应"
             self.update()
         if self.notice and now > self.until:
@@ -411,8 +492,10 @@ class Panel(QWidget):
             }[st]
             self.pid = e[2].get("pid", 0) if st in ("connected", "connecting") else 0
             if st != "connected":
+                self.clear_explore()
                 if self.had_connection:
                     self.had_connection = False
+                    self.sudoku_ack = False
                     self.cfg.update(DEFAULT_CONFIG)
                     self.last_role = ""
                     self.modal = ""
@@ -422,6 +505,10 @@ class Panel(QWidget):
                 self.toast(e[2].get("msg", "连接失败"))
         elif kind == "agent":
             s = e[1] or {}
+            if s.get("type") == "exploreDone":
+                self.state.pop("exploreJob", None)
+                self.toast(s["msg"])
+                return
             if s.get("type") == "log":
                 logging.info("Agent %s", s.get("msg"))
                 if "异常" in s.get("msg", ""):
@@ -430,6 +517,7 @@ class Panel(QWidget):
             if s.get("type") != "status":
                 return
             if not s.get("ready"):
+                self.clear_explore()
                 self.conn = "初始化失败"
                 self.state = {}
                 self.toast(s.get("error", "请检查游戏版本"))
@@ -437,7 +525,12 @@ class Panel(QWidget):
                 self.conn = "已连接"
                 self.had_connection = True
                 self.last_status = time.monotonic()
+                old_server = self.state.get("isServer")
                 self.state = s
+                if not self.can_explore() or old_server != s.get("isServer"):
+                    self.clear_explore()
+                if not s.get("privateRoom"):
+                    self.cfg["team_share"] = False
                 if self.guest():
                     for k in HOST_ONLY_KEYS:
                         self.cfg[k] = False
@@ -449,6 +542,10 @@ class Panel(QWidget):
                 ):
                     self.role = int(role == "ChefController")
                 self.last_role = role
+        elif kind == "marker_error":
+            for k in MARKERS:
+                self.cfg[k] = False
+            self.toast(e[1])
         elif kind == "agent_js_error":
             logging.error("%s", e[1])
             self.toast(e[1])
@@ -459,11 +556,29 @@ class Panel(QWidget):
                 logging.warning("Action %s", d)
                 self.toast(d.get("err") or "操作失败")
             elif d["action"] != "reset_all":
-                self.toast((d.get("res") or {}).get("msg", "已提交结算"))
+                result = d.get("res") or {}
+                if result.get("job") and self.can_explore():
+                    self.state["exploreJob"] = result["job"]
+                if result.get("grid") and self.can_explore():
+                    self.answer.present(result["grid"])
+                self.toast(result.get("msg", "已提交结算"))
         self.update()
 
     def guest(self):
         return self.state.get("state", -1) >= 1 and not self.state.get("isServer")
+
+    def can_explore(self):
+        return self.state.get("state") == 3 and (self.state.get("privateRoom") or self.state.get("isServer"))
+
+    def clear_explore(self):
+        self.state.pop("tasks", None)
+        self.state.pop("exploreJob", None)
+        self.answer.hide()
+        self.sudoku_ack = False
+        for k in MARKERS:
+            self.cfg[k] = False
+        if self.modal in ("sudoku", "team_share"):
+            self.modal = ""
 
     def can_end(self):
         return self.state.get("state") == 3 and self.state.get("isServer")
@@ -488,6 +603,29 @@ class Panel(QWidget):
                 self.cfg["rat_speed"] = self.cfg["chef_speed"] = self.cfg[src]
         self.update()
 
+    def request_explore(self, k):
+        if self.pending:
+            self.toast("请等待上次操作完成")
+        elif (
+            not self.can_explore()
+            or self.state.get("role") != "RatController"
+            or self.state.get("ratState", 0) != 0
+        ):
+            self.toast("请在单人或私人对局中操控清醒的老鼠")
+        elif self.state.get("exploreJob") and self.state["exploreJob"] != (1 if k == "sudoku" else 2):
+            self.toast("请先停止正在执行的操作")
+        elif k == "sudoku" and self.answer.isVisible():
+            self.answer.hide()
+        elif k == "sudoku" and not self.sudoku_ack and not self.state.get("exploreJob"):
+            if not self.isVisible() or self.isMinimized():
+                self.toggle_visible()
+            self.page = 6
+            self.modal = "sudoku"
+        elif self.worker:
+            self.pending = k
+            self.worker.post(k)
+            self.toast("正在求解最近的数独…" if k == "sudoku" else "正在寻找无毒食物…")
+
     def act(self, k):
         self.focus_id = ""
         if k.startswith("nav:"):
@@ -505,6 +643,7 @@ class Panel(QWidget):
         elif k == "home":
             self.toggle_visible()
         elif k == "reset":
+            self.clear_explore()
             self.cfg.update(DEFAULT_CONFIG)
             if self.worker and self.state:
                 self.worker.post("reset_all")
@@ -529,6 +668,17 @@ class Panel(QWidget):
             )
             self.set_value(key, int(self.cfg[key]) % 5 + 1)
             self.toast(("厨师" if key == "chef_speed" else "老鼠") + f"移速  {self.cfg[key]}×")
+        elif k in ("sudoku", "pull_food"):
+            self.request_explore(k)
+        elif k in MARKERS and not self.cfg[k] and not self.can_explore():
+            self.toast("请先进入单人或私人对局")
+        elif k == "team_share" and self.state.get("exploreJob"):
+            self.toast("请先停止正在执行的操作")
+        elif k == "team_share" and not self.cfg[k]:
+            if not self.state.get("privateRoom"):
+                self.toast("协作需要私人房间")
+            else:
+                self.modal = "team_share"
         elif k in HOST_ONLY_KEYS and self.guest():
             self.toast("此功能仅房主可用")
         elif k in PREFS or k in self.cfg:
@@ -561,6 +711,14 @@ class Panel(QWidget):
             self.modal = ""
             if action.startswith("save:"):
                 self.save_slot(action[-1])
+            elif action == "team_share" and self.can_explore() and self.state.get("privateRoom"):
+                self.answer.hide()
+                self.sudoku_ack = False
+                self.set_value("team_share", True)
+                self.toast("协作已启用，双方均需使用本版并打开协作")
+            elif action == "sudoku":
+                self.sudoku_ack = True
+                self.request_explore(action)
             elif action and self.can_end() and self.worker and not self.pending:
                 self.pending = action
                 if action == "goals":
@@ -577,7 +735,12 @@ class Panel(QWidget):
                 self.save_slot(k[-1])
         elif k.startswith("load:"):
             if k[-1] in self.slots:
-                self.cfg.update(self.slots[k[-1]])
+                data = self.slots[k[-1]].copy()
+                data["team_share"] = False
+                if not self.can_explore():
+                    for key in MARKERS:
+                        data[key] = False
+                self.cfg.update(data)
                 if self.guest():
                     for key in HOST_ONLY_KEYS:
                         self.cfg[key] = False
@@ -594,7 +757,7 @@ class Panel(QWidget):
         self.update()
 
     def save_slot(self, n):
-        self.slots[n] = self.cfg.copy()
+        self.slots[n] = dict(self.cfg, team_share=False)
         self.toast("已保存到方案 " + n)
         self.save()
 
@@ -758,11 +921,11 @@ class Panel(QWidget):
     def shell(self):
         self.icon("logo", 23, 22, 41)
         self.text(76, 20, 124, 25, "Rat Game", 19, TEXT, True)
-        self.text(77, 44, 122, 20, "TRAINER   /   2.0", 11, DIM, True)
+        self.text(77, 44, 122, 20, "TRAINER   /   2.3", 11, DIM, True)
         self.text(27, 92, 145, 20, "游戏", 12, DIM, True)
-        self.text(27, 330, 145, 20, "管理", 12, DIM, True)
+        self.text(27, 378, 145, 20, "管理", 12, DIM, True)
         for i, (ico, name) in enumerate(PAGES):
-            y = (121 + i * 48) if i < 4 else 359 + (i - 4) * 48
+            y = (121 + i * 48) if i < 4 else (313 if i == 6 else 407 + (i - 4) * 48)
             hot = self.control("nav:" + str(i), 14, y, 174, 42)
             if self.page == i or hot:
                 self.box(14, y, 174, 42, 10, "#2185ecdf" if self.page == i else "#11ffffff")
@@ -806,12 +969,13 @@ class Panel(QWidget):
                 "结算前需要再次确认",
                 "方案保存在本机，启动时不会自动载入",
                 "Home 全局生效，功能键仅在游戏或本面板中响应",
+                "成员独立使用时保持协作关闭，操作前请与队友约定",
             ]
             self.text(258, 660, 534, 26, hints[self.page], 12, SUB)
             count = sum(
                 self.cfg[k] != v
                 for k, v in DEFAULT_CONFIG.items()
-                if k not in ("fly_rate", "fly_smooth", "fly_boost", "sync_speed")
+                if k not in ("fly_rate", "fly_smooth", "fly_boost", "sync_speed", "explore_range")
             )
             self.text(790, 660, 142, 26, f"已启用  {count}  项", 12, MINT if count else DIM, False, RIGHT)
 
@@ -868,7 +1032,7 @@ class Panel(QWidget):
         self.text(297, y + 29, 420, 21, desc, 13, DIM if lock else SUB)
 
     def toggle(self, y, k, ic, desc, color=MINT):
-        locked = k in HOST_ONLY_KEYS and self.guest()
+        locked = (k in HOST_ONLY_KEYS and self.guest()) or (k in MARKERS and not self.can_explore())
         self.row(y, ic, NAMES[k], desc, color, k, locked)
         if k in HOST_ONLY_KEYS:
             self.icon("lock" if locked else "room", 663, y + 22, 14, GOLD)
@@ -892,6 +1056,8 @@ class Panel(QWidget):
         r = 7 if hot else 5
         self.box(x - r, y + 29 - r, r * 2, r * 2, r, MINT)
         label = ("默认" if not v else f"{v}°") if k.endswith("_fov") else f"{v:g}×"
+        if k == "explore_range":
+            label = f"{v:g} m"
         hot = self.control("orig:" + k, 849, y + 13, 65, 32)
         self.box(849, y + 13, 65, 32, 8, "#29ffffff" if hot else "#28091422", BORDER)
         self.text(849, y + 13, 65, 32, label, 14, MINT if v != DEFAULT_CONFIG[k] else TEXT, True, CENTER)
@@ -1021,6 +1187,122 @@ class Panel(QWidget):
             self.button("save:" + str(n), 670, y + 35, 119, 39, "覆盖保存" if data else "保存当前")
             self.button("load:" + str(n), 801, y + 35, 110, 39, "载入", True, data is not None)
 
+    def task_cards(self):
+        tasks = self.state.get("tasks") or {}
+        ids = tasks.get("ids", [])
+        for index, color in enumerate((MINT, LILAC)):
+            x = 230 + index * 356
+            self.box(x, 76, 348, 126, 15, "#88102638", BORDER)
+            self.box(x + 16, 91, 64, 23, 7, "#18" + color[1:])
+            self.text(x + 16, 91, 64, 23, f"任务  0{index+1}", 12, color, True, CENTER)
+            if index >= len(ids) or ids[index] not in range(len(GOAL_INFO)):
+                self.text(x + 18, 125, 300, 35, "等待任务同步" if not tasks else "暂无进行中的任务", 16, SUB)
+                continue
+            goal = ids[index]
+            location, title, hint = GOAL_INFO[goal]
+            self.text(x + 87, 90, 240, 25, location, 13, SUB, False, RIGHT)
+            self.text(x + 18, 120, 312, 32, title, 19, TEXT, True)
+            if goal == 2:
+                self.icon("key", x + 18, 164, 17, color)
+                self.text(x + 43, 156, 70, 32, "本局密码", 14, SUB)
+                self.text(
+                    x + 121,
+                    155,
+                    192,
+                    32,
+                    "  ".join(tasks["code"]) if tasks.get("code") else "等待同步",
+                    19,
+                    color,
+                    True,
+                )
+            else:
+                self.text(x + 18, 157, 315, 30, hint, 13, SUB)
+
+    def explore(self):
+        if self.cfg["show_goals"] and self.can_explore():
+            self.task_cards()
+        else:
+            self.hero()
+        local = self.guest() and not self.cfg["team_share"]
+        self.toggle(
+            212,
+            "team_share",
+            "link",
+            (
+                "独立使用请关闭，双方开启后可由房主代为执行"
+                if self.guest()
+                else "允许私人房成员请求填盘与远距吸取，仅限本局"
+            ),
+            BLUE,
+        )
+        ready = bool(
+            self.can_explore()
+            and not self.pending
+            and self.state.get("role") == "RatController"
+            and self.state.get("ratState", 0) == 0
+        )
+        for y, k, icon, desc, c, label in (
+            (
+                275,
+                "sudoku",
+                "key",
+                (
+                    "对准可填格自动填写，再按停止。未对准时看答案"
+                    if local
+                    else "填写最近的未完成棋盘，保留锁定数字"
+                ),
+                LILAC,
+                "自动填" if local else "求解",
+            ),
+            (
+                338,
+                "pull_food",
+                "food",
+                "第一人称瞄准无毒食物，按下后等待拾取确认" if local else "吸到空手中，协作时采用房主的半径",
+                GOLD,
+                "拾取" if local else "吸取",
+            ),
+        ):
+            self.row(
+                y,
+                icon,
+                ("数独自动填写" if k == "sudoku" else "远距瞄准拾取") if local else NAMES[k],
+                desc,
+                c,
+                lock=not ready,
+            )
+            if self.hot(k):
+                self.cap(727, y + 17, 66, self.hot(k))
+            job = self.state.get("exploreJob")
+            if job:
+                if job == (1 if k == "sudoku" else 2):
+                    label = "停止"
+                else:
+                    self.button(k, 806, y + 12, 108, 34, "请稍候", True, False)
+                    continue
+            if k == "sudoku" and self.answer.isVisible():
+                label = "收起"
+            self.button(
+                k,
+                806,
+                y + 12,
+                108,
+                34,
+                label if ready else ("处理中" if self.pending == k else "暂不可用"),
+                True,
+                ready,
+            )
+        self.toggle(401, "show_players", "person", "青色 RAT 代表老鼠，红色 CHEF 代表厨师", MINT)
+        self.toggle(464, "show_food", "food", "黄色 FOOD 为食物，红色 TOXIC 表示有毒", GOLD)
+        self.toggle(527, "show_goals", "flag", "显示任务位置与提示，保险箱任务额外显示密码", LILAC)
+        self.slider(
+            590,
+            "explore_range",
+            "reach",
+            "标记与独立拾取距离  ·  5 到 100 米" if self.guest() else "标记与吸取范围  ·  5 到 100 米",
+            BLUE,
+        )
+
     def settings(self):
         self.tabs_at_top()
         if self.pane == 0:
@@ -1048,10 +1330,10 @@ class Panel(QWidget):
             self.row(176, "key", "显示 / 隐藏面板", "全局快捷键，按 Esc 也可隐藏面板", MINT)
             self.cap(819, 193, 87, "Home", True)
             for i, k in enumerate(self.keys):
-                x, y = 230 + (i % 2) * 356, 242 + (i // 2) * 60
-                self.box(x, y, 348, 54, 10, "#11ffffff", BORDER)
-                self.text(x + 21, y, 175, 57, NAMES[k], 14, TEXT, True)
-                self.button("bind:" + k, x + 225, y + 12, 104, 33, "Alt + " + self.keys[k])
+                x, y = 230 + (i % 3) * 237, 248 + (i // 3) * 69
+                self.box(x, y, 230, 58, 10, "#11ffffff", BORDER)
+                self.text(x + 14, y, 122, 58, NAMES[k], 14, TEXT, True)
+                self.button("bind:" + k, x + 137, y + 12, 81, 34, "Alt + " + self.keys[k])
             self.button("defaults", 796, 612, 138, 36, "还原默认按键")
 
     def tabs_at_top(self):
@@ -1065,6 +1347,16 @@ class Panel(QWidget):
         if self.capture:
             title = "设置快捷键  ·  " + NAMES[self.capture]
             note = "按任意字母或数字，与 Alt 组合使用。按 Esc 取消。"
+        elif self.modal == "team_share":
+            title = "开启本局房间协作？"
+            note = (
+                "双方均需开启。请先征得房主同意。"
+                if self.guest()
+                else "成员可请求远距拾取和填写数独，可能触发成就。"
+            )
+        elif self.modal == "sudoku":
+            title = "填写最近的数独？"
+            note = "填入的数字会同步到房间，可能触发 Steam 成就。"
         elif self.modal.startswith("save:"):
             title = "覆盖方案 " + self.modal[-1] + "？"
             note = "此方案中的旧设置将被当前配置替换。"
@@ -1088,9 +1380,15 @@ class Panel(QWidget):
             self.controls = {}
             self.backdrop()
             self.shell()
-            [self.characters, self.flight_page, self.camera, self.room, self.profiles, self.settings][
-                self.page
-            ]()
+            [
+                self.characters,
+                self.flight_page,
+                self.camera,
+                self.room,
+                self.profiles,
+                self.settings,
+                self.explore,
+            ][self.page]()
             if self.modal or self.capture:
                 self.dialog()
             if self.focus_id in self.controls:

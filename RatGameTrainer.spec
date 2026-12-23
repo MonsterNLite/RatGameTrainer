@@ -7,7 +7,7 @@ src = root / 'src'
 a = Analysis(
     [str(src / 'trainer.py')],
     pathex=[str(src)],
-    datas=[(str(src / 'agent.js'), '.')],
+    datas=[(str(src / 'agent.js'), '.'), (str(src / 'RatExplore23.dll'), '.'), (str(root / 'LICENSE'), '.')],
     excludes=['tkinter', 'numpy', 'matplotlib', 'IPython', 'scipy', 'pandas'],
 )
 pyz = PYZ(a.pure)

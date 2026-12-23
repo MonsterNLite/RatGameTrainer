@@ -13,7 +13,7 @@ import os
 import sys
 import time
 import queue
-import ctypes
+import json
 import logging
 import threading
 import traceback
@@ -22,7 +22,7 @@ import frida
 import psutil
 
 APP_NAME = "Rat Game 修改器"
-VERSION = "2.0.0"
+VERSION = "2.3.0"
 GAME_PROCESS_NAME = "rat game.exe"
 
 DEFAULT_CONFIG = {
@@ -46,8 +46,14 @@ DEFAULT_CONFIG = {
     "third_fov": 0,
     "free_fov": 0,
     "sync_speed": False,
+    "show_players": False,
+    "show_food": False,
+    "team_share": False,
+    "show_goals": False,
+    "explore_range": 30,
 }
 
+MARKERS = ("show_players", "show_food", "show_goals", "team_share")
 HOST_ONLY_KEYS = ("rat_hunger", "cage_instant")
 
 
@@ -203,7 +209,13 @@ class FridaWorker(threading.Thread):
         script = None
         try:
             session = frida.attach(pid)
-            script = session.create_script(self.agent_js)
+            try:
+                dll = resource_path("RatExplore23.dll")
+            except FileNotFoundError:
+                dll = os.path.join(app_dir(), "RatExplore23.dll")
+            script = session.create_script(
+                self.agent_js.replace('"__RAT_EXPLORE_PATH__"', json.dumps(dll.replace("\\", "/")))
+            )
             script.on("message", self._on_message)
             script.on("destroyed", self._on_destroyed)
             script.load()
@@ -254,7 +266,10 @@ class FridaWorker(threading.Thread):
             res = script.exports_sync.set_config(current)
             self.sent = current
             if isinstance(res, dict) and res.get("ok") is False:
-                self.events.put(("agent_js_error", "set_config 失败: " + str(res.get("err"))))
+                if any(current[k] for k in MARKERS):
+                    self.events.put(("marker_error", res.get("err") or "标记未启动"))
+                else:
+                    self.events.put(("agent_js_error", "set_config 失败: " + str(res.get("err"))))
         except Exception as e:
             logging.exception("push config failed")
             self._cleanup()
@@ -289,6 +304,8 @@ class FridaWorker(threading.Thread):
                     self.stop_flag = True
                 elif kind == "end_game":
                     self._call("end_game", (int(args[0]),), {"action": "end_game", "result": int(args[0])})
+                elif kind in ("sudoku", "pull_food"):
+                    self._call("explore", (1 if kind == "sudoku" else 2, self.get_config()), {"action": kind})
                 elif kind == "free_cam":
                     self.last_push = 0.0
                     self._push_config()
