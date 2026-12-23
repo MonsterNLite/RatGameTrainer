@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Original vector artwork for the launcher. All sizes are logical pixels."""
 
 import math

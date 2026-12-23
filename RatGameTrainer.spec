@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-3.0-only
 from pathlib import Path
 
 root = Path(SPECPATH)

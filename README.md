@@ -14,6 +14,8 @@
   <a href="#快捷键">快捷键</a>
   &nbsp; · &nbsp;
   <a href="#从源码运行">从源码运行</a>
+  &nbsp; · &nbsp;
+  <a href="LICENSE">GPL-3.0</a>
 </p>
 
 <p align="center">
@@ -113,3 +115,7 @@ python -m PyInstaller --noconfirm --distpath build/dist --workpath build/work Ra
 
 > [!NOTE]
 > v2.0.0 已检查 Windows 界面、热键消息和程序启停。飞行、重置和房间权限使用模拟数据测试，尚未在真实对局验证飞行、复活与结算。游戏更新后兼容性可能变化。
+
+## 开源许可
+
+Rat Game Trainer 采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）发布。第三方依赖沿用各自的许可证。本项目的授权不涵盖 Rat Game 游戏本体及其资源。

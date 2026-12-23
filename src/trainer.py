@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Rat Game Trainer — custom-painted Fluent panel for Windows."""
 
 import os

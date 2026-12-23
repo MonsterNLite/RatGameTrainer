@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
 /*
  * Rat Game Trainer - Frida agent (injected into "Rat Game.exe")
