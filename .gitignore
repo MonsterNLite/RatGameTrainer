@@ -1,0 +1,20 @@
+# Local game data, personal settings and generated distribution files
+*.log
+*.exe
+*.dll
+*.tmp
+*.lock
+settings.json
+/backup/
+/build/
+/dist/
+/release/
+/previews/*
+!/previews/icon.png
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

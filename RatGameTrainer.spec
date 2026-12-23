@@ -1,0 +1,17 @@
+# -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
+
+root = Path(SPECPATH)
+src = root / 'src'
+a = Analysis(
+    [str(src / 'trainer.py')],
+    pathex=[str(src)],
+    datas=[(str(src / 'agent.js'), '.')],
+    excludes=['tkinter', 'numpy', 'matplotlib', 'IPython', 'scipy', 'pandas'],
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz, a.scripts, a.binaries, a.datas, [],
+    name='RatGameTrainer', console=False, upx=False,
+    icon=str(root / 'previews' / 'icon.png'),
+)
