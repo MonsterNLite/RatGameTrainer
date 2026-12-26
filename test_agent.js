@@ -101,3 +101,66 @@ now+=2000;
 a.syncMarkers({});
 assert.equal(a.markerBits,0);
 console.log('Job heartbeat, completion, clue formatting and stale clue guards passed.');
+
+assert.equal(a.exploreFlags({supply_share:true}),(30<<8)|64);
+assert.equal(a.exploreFlags({supply_share:true,team_share:true}),(30<<8)|72);
+for (const cmd of [30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,60,69,70,79])
+  assert.equal(a.workshopCommand(cmd),true);
+for (const cmd of [0,1,2,10,29,45,59,80,31.1,'38',null])
+  assert.equal(a.workshopCommand(cmd),false);
+assert.ok(a.exploreResult(202,42).msg.includes('202'));
+assert.ok(a.exploreResult(1,41).msg.includes('消毒'));
+assert.ok(a.exploreResult(-28,33).err.includes('权限'));
+assert.equal(a.exploreResult(-35,60).ok,false);
+a.markerBits=32;
+a.invokeExplore=(method,val)=>val===-4?3:0;
+a.syncMarkers({});
+assert.equal(a.savedPoints,3);
+assert.equal(a.markerBits,32);
+a.stopMarkers();
+assert.equal(a.savedPoints,0);
+console.log('Workshop command validation, replies and waypoint reset passed.');
+
+const scout={radar:true,traps:true,alert:true,reticle:true,explore_range:100,alert_range:99,show_goals:true};
+const mask=a.exploreFlags(scout);
+assert.equal(mask,4|128|(100<<8)|32768|65536|131072|(25<<18));
+assert.equal(a.exploreFlags({alert:true,alert_range:0})>>18,2);
+assert.equal(a.exploreFlags({alert_range:19})>>18,0);
+a.markerBits=128;
+a.readReport=()=>({tasks:(164<<10)|3,hints:['保险箱   0163',''],dots:[[1,-5,9]],alert:'左侧'});
+a.syncMarkers(scout);
+assert.equal(a.scoutInfo.dots[0][1],-5);
+assert.equal(a.scoutInfo.alert,'左侧');
+assert.equal(a.taskInfo.hints[0],'保险箱   0163');
+a.syncMarkers({reticle:true});
+assert.equal(a.markerBits,131072);
+assert.equal(a.scoutInfo,null);
+assert.equal(a.taskInfo,null);
+a.stopMarkers();
+const cam={17:4};
+a.scaleField('fov',cam,17,.5);
+assert.equal(cam[17],2);
+a.scaleField('fov',cam,17,.25);
+assert.equal(cam[17],1);
+a.scaleField('fov',cam,17,1);
+assert.equal(cam[17],4);
+const tuned=a.sanitizeCfg({sensitivity:.01,follow_dist:6,free_speed:8,air_control:.5,carry:true});
+assert.equal(tuned.sensitivity,.25);
+assert.equal(tuned.follow_dist,3);
+assert.equal(tuned.free_speed,5);
+assert.equal(tuned.air_control,.5);
+assert.equal(tuned.carry,true);
+console.log('Radar flags, live clues, stale data cleanup, camera restore and movement limits passed.');
+
+const replay=[];
+a.invokeExplore=()=>-12;
+a.exploreAction=cmd=>{replay.push(cmd);return {ok:true}};
+a.markerBits=128;
+assert.equal(a.syncMarkers({radar:true}).ok,true);
+assert.deepEqual(replay,[0]);
+for (const raw of [{team_share:true,radar:true},{supply_share:true,show_food:true}]) {
+  a.markerBits=128;
+  assert.equal(a.syncMarkers(raw).ok,false);
+}
+assert.deepEqual(replay,[0]);
+console.log('Overlay recovery never replays shared actions.');

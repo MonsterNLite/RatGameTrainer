@@ -226,6 +226,7 @@ function buildSchema() {
       acceleration: foff(RMS, 'Acceleration'),
       sprintAcceleration: foff(RMS, 'SprintAcceleration'),
       gravity: foff(RMS, 'Gravity'),
+      carry: foff(RMS, 'HoldingObjectAccelerationRatio'),
       jump: foff(RMS, 'JumpStrength'),
       airAccel: foff(RMS, 'AirAcceleration'),
       bob: foff(RMS, 'MoveBobAmplitude'),
@@ -244,6 +245,9 @@ function buildSchema() {
       rat: foff(CAM, 'FirstPersonRatFov'),
       sprint: foff(CAM, 'FirstPersonSprintingRatFov'),
       chef: foff(CAM, 'ChefFov'),
+      sensitivity: foff(CAM, 'FirstPersonSensitivity'),
+      follow: foff(CAM, 'FollowDistance'),
+      freeSpeed: foff(CAM, 'FreeModeMoveSpeed'),
       third: foff(CAM, 'RatFov'),
       free: foff(CAM, 'FreeModeFov'),
       inFreeMode: foff(CAM, 'InFreeMode')
@@ -437,6 +441,7 @@ function readInfo(gm) {
 function defaultCfg() {
   return {
     rat_hunger: false, rat_god: false, rat_sprint: false,
+    carry:false, sensitivity:1, follow_dist:1, free_speed:1, air_control:1,
     rat_speed: 1.0, rat_interact: 1.0,
     chef_speed: 1.0, chef_grab: 1.0,
     test_mode: false, cage_instant: false, flight: false,
@@ -459,6 +464,8 @@ function sanitizeCfg(raw) {
   raw = raw || {};
   return {
     rat_hunger: !!raw.rat_hunger, rat_god: !!raw.rat_god, rat_sprint: !!raw.rat_sprint,
+    carry:!!raw.carry, sensitivity:num(raw.sensitivity,.25,2,1), follow_dist:num(raw.follow_dist,.5,3,1),
+    free_speed:num(raw.free_speed,.25,5,1), air_control:num(raw.air_control,.25,3,1),
     rat_speed: num(raw.rat_speed, 1.0, 5.0, 1.0),
     rat_interact: num(raw.rat_interact, 1.0, 5.0, 1.0),
     chef_speed: num(raw.chef_speed, 1.0, 5.0, 1.0),
@@ -472,7 +479,7 @@ function sanitizeCfg(raw) {
   };
 }
 function cfgActive(c) {
-  return c.rat_jump > 1 || c.steady || c.rat_fov || c.chef_fov || c.third_fov || c.free_fov ||
+  return c.carry || c.sensitivity!==1 || c.follow_dist!==1 || c.free_speed!==1 || c.air_control!==1 || c.rat_jump > 1 || c.steady || c.rat_fov || c.chef_fov || c.third_fov || c.free_fov ||
     c.rat_hunger || c.rat_god || c.rat_sprint || c.test_mode || c.cage_instant || c.flight ||
     c.rat_speed > 1.0001 || c.rat_interact > 1.0001 || c.chef_speed > 1.0001 || c.chef_grab > 1.0001;
 }
@@ -482,7 +489,7 @@ var snaps = {};
 function scaleField(keyPrefix, obj, off, mult) {
   if (off < 0 || !obj) return;
   var key = keyPrefix + '|' + obj.toString() + '|' + off;
-  if (!(mult > 1.0001)) {
+  if (!isFinite(mult) || mult<=0 || Math.abs(mult-1)<.0001) {
     var s = snaps[key];
     if (s) {
       try { writeFloat(s.obj, off, s.orig); } catch (e) {}
@@ -609,6 +616,9 @@ function updateCamera() {
   if (!camStaticPtr || camStaticPtr.isNull()) return;
   var cam = camStaticPtr.add(c.instance).readPointer();
   if (!looksLikeObj(cam)) { restoreByPrefix('fov|'); return; }
+  scaleField('fov', cam, c.sensitivity, cfg.sensitivity);
+  scaleField('fov', cam, c.follow, cfg.follow_dist);
+  scaleField('fov', cam, c.freeSpeed, cfg.free_speed);
   overrideFloat('fov', cam, c.rat, cfg.rat_fov, cfg.rat_fov >= 55);
   overrideFloat('fov', cam, c.sprint, Math.min(120, cfg.rat_fov + 10), cfg.rat_fov >= 55);
   overrideFloat('fov', cam, c.chef, cfg.chef_fov, cfg.chef_fov >= 55);
@@ -690,7 +700,8 @@ function applyAll(info) {
     var mov = nvAt(rat, R.movement);
     if (mov && !mov.isNull() && looksLikeObj(mov)) {
       scaleField('rat-speed', mov, M.maxSpeed, cfg.rat_speed);
-      scaleField('rat-speed', mov, M.airAccel, cfg.rat_speed);
+      scaleField('rat-speed', mov, M.airAccel, cfg.rat_speed*cfg.air_control);
+      overrideFloat('carry',mov,M.carry,1,cfg.carry);
       scaleField('rat-jump', mov, M.jump, cfg.rat_jump);
       overrideFloat('steady', mov, M.bob, 0, cfg.steady);
       overrideFloat('steady', mov, M.landBob, 0, cfg.steady);
@@ -764,6 +775,8 @@ function buildStatus(info) {
   if (info.ratState !== null) s.ratState = info.ratState;
   if (info.state===3 && (s.privateRoom || s.isServer)) {
     if (taskInfo) s.tasks = taskInfo;
+    if (scoutInfo) s.scout = scoutInfo;
+    if (savedPoints) s.points = savedPoints;
     if (jobKind) s.exploreJob = jobKind;
   }
   return s;
@@ -956,7 +969,8 @@ function nextUpdate(fn) {
 
 // Optional single-player / private room tools. Loaded only on first use.
 var explorePath = "__RAT_EXPLORE_PATH__";
-var exploreMethods = null, markerBits = 0, jobKind = 0, badgeUntil = 0, taskInfo = null;
+var activityMask = 0x380ff, scoutInfo = null;
+var exploreMethods = null, markerBits = 0, jobKind = 0, badgeUntil = 0, taskInfo = null, savedPoints = 0;
 function unpackTasks(bits) {
   var first = bits & 31, second = (bits >>> 5) & 31, clue = bits >>> 10;
   var ids = [first,second].filter(function(n){return n>0 && n<=19;}).map(function(n){return n-1;});
@@ -965,7 +979,7 @@ function unpackTasks(bits) {
 function loadExplore() {
   if (exploreMethods) return;
   var assembly = A.domainAssemblyOpen(domain, cs(explorePath));
-  if (!assembly || assembly.isNull()) throw new Error('缺少探索组件，请检查 RatExplore23.dll');
+  if (!assembly || assembly.isNull()) throw new Error('缺少探索组件，请检查 RatExplore25.dll');
   var img = A.assemblyGetImage(assembly);
   if (!img || img.isNull()) throw new Error('无法读取探索组件');
   var cls = A.classFromName(img, cs('RatTrainer'), cs('Explore'));
@@ -973,7 +987,10 @@ function loadExplore() {
   var run = A.classGetMethod(cls, cs('Run'), 1);
   var pulse = A.classGetMethod(cls, cs('Pulse'), 1);
   if (run.isNull() || pulse.isNull()) throw new Error('探索组件版本不匹配');
-  exploreMethods = {Run:run, Pulse:pulse};
+  var report = A.classGetMethod(cls, cs('Report'), 0);
+  exploreMethods = {Run:run, Pulse:pulse, Report:report,
+    chars:new NativeFunction(MOD.getExportByName('mono_string_chars'),'pointer',['pointer']),
+    length:new NativeFunction(MOD.getExportByName('mono_string_length'),'int',['pointer'])};
 }
 function invokeExplore(method, value) {
   var arg = Memory.alloc(4), argv = Memory.alloc(Process.pointerSize), exc = Memory.alloc(Process.pointerSize);
@@ -984,11 +1001,29 @@ function invokeExplore(method, value) {
   if (!exc.readPointer().isNull() || !boxed || boxed.isNull()) throw new Error('探索组件执行异常，请检查游戏版本');
   return A.objectUnbox(boxed).readS32();
 }
+function readReport() {
+  var methods=exploreMethods;
+  if (!methods || !methods.Report || methods.Report.isNull()) return null;
+  var exc=Memory.alloc(Process.pointerSize);
+  exc.writePointer(NULL);
+  var str=A.runtimeInvoke(methods.Report,NULL,NULL,exc);
+  if (str.isNull() || !exc.readPointer().isNull()) return null;
+  var n=methods.length(str);
+  if (n<=2 || n>4096) return null;
+  return JSON.parse(methods.chars(str).readUtf16String(n));
+}
 function exploreFlags(raw) {
   var radius = Math.round(num(raw.explore_range, 5, 100, 30));
-  return (radius << 8) | (raw.show_players ? 1 : 0) | (raw.show_food ? 2 : 0) | (raw.show_goals ? 4 : 0) | (raw.team_share ? 8 : 0);
+  var overlays=(raw.radar?128:0) | (raw.traps?32768:0) | (raw.alert?65536:0) | (raw.reticle?131072:0);
+  if (raw.alert) overlays |= Math.round(num(raw.alert_range,2,25,8))<<18;
+  return overlays | (radius << 8) | (raw.show_players ? 1 : 0) | (raw.show_food ? 2 : 0) | (raw.show_goals ? 4 : 0) | (raw.team_share ? 8 : 0) | (raw.supply_share ? 64 : 0);
+}
+function workshopCommand(cmd) {
+  return Number.isInteger(cmd) && ((cmd>=30 && cmd<=44) || (cmd>=60 && cmd<=79));
 }
 function exploreResult(code, cmd) {
+  if ((cmd===42 || cmd===43) && code>=0) return {ok:true,msg:'已为 '+code+' 份食物'+(cmd%2?'消毒':'下毒')};
+  if (code===207) return {ok:true,msg:'已发起下毒，请保持瞄准至交互结束'};
   if (code===200) {
     var rows=[];
     for (var i=0; i<9; i++) rows.push(String(invokeExplore('Run',10+i)));
@@ -1006,8 +1041,19 @@ function exploreResult(code, cmd) {
     '范围内没有可拾取的无毒食物','无法启动透视标记','游戏未确认拾取，请检查手持物品',
     '对局已变化，探索助手已关闭','协作未就绪，请确认双方均已开启并重试',
     '请用第一人称对准范围内无遮挡的无毒食物','房主未回复，请确认双方版本与协作开关',
-    '对局或操作状态改变，已停止','数字同步超时或被改动，已暂停填写','请靠近棋盘并面向可填格，再次启动'];
+    '对局或操作状态改变，已停止','数字同步超时或被改动，已暂停填写','请靠近棋盘并面向可填格，再次启动',
+    '请先恢复角色控制，离开藏身处或放下老鼠','当前没有中毒','仅房主可以批量处理食物',
+    '请手持有剩余次数的毒药瓶，瞄准可下毒的食物','请双方开启物品协作','该物品在当前版本中不可生成',
+    '面前空间不足，请换个位置','游戏未确认生成，已停止','半径内没有符合条件的空闲食物',
+    '当前角色没有位置同步权限','本局还没有记录这个位置','请对准范围内的地面',
+    '没有找到可用目标','目标附近没有可站立的位置','游戏未确认传送','请先停止当前操作','操作太快，请稍后再试'];
   if (code < 0) return {ok:false, err:errors[-code] || '操作未完成'};
+  if (workshopCommand(cmd)) {
+    if (cmd>=60 && cmd<=69) return {ok:true,msg:'已在面前生成物品'};
+    if (cmd===40 || cmd===41) return {ok:true,msg:'已为 '+code+' 份食物'+(cmd%2?'消毒':'下毒')};
+    var messages={30:'已记录当前位置',31:'已到达标记点',32:'已返回上一位置',38:'已解除自身中毒',44:'已解毒并恢复生命和体力'};
+    return {ok:true,msg:messages[cmd] || '已传送到目标附近'};
+  }
   if (cmd===1) return {ok:true,msg:'数独校验通过，已填入 '+code+' 格'};
   return {ok:true,msg:cmd===2 ? '已将最近的无毒食物吸到手中' : '标记已启用'};
 }
@@ -1016,10 +1062,11 @@ function stopMarkers() {
     try { invokeExplore('Pulse', 0); } catch (_) {}
   }
   markerBits = jobKind = badgeUntil = 0;
-  taskInfo = null;
+  taskInfo = scoutInfo = null;
+  savedPoints = 0;
 }
 function exploreAction(cmd, raw) {
-  var flags = exploreFlags(raw);
+  var flags = exploreFlags(raw) | (markerBits & 32);
   return nextUpdate(function() {
     var gm = gmInstance();
     if (!gm || nvReadS32(nvAt(gm,schema.gm.state))!==3)
@@ -1029,12 +1076,17 @@ function exploreAction(cmd, raw) {
     if (jobKind || Date.now()<badgeUntil) flags |= 16;
     invokeExplore('Pulse',flags);
     var code = invokeExplore('Run',cmd);
+    if (cmd===42 || cmd===43) return exploreResult(code,cmd);
     if (code===202) return waitForHost(cmd);
-    if (code===203) { jobKind = cmd; markerBits = (flags & 15) | 16; }
+    if (workshopCommand(cmd) && code===0 && ((cmd>=30 && cmd<=37) || cmd===39 || cmd>=70)) {
+      savedPoints = invokeExplore('Pulse',-4);
+      markerBits = (flags & activityMask) | 32;
+    }
+    if (code===203) { jobKind = cmd; markerBits = (flags & activityMask) | 16; }
     if (code===206) { jobKind = 0; badgeUntil = Date.now()+1800; }
     if (jobKind && code!==203 && cmd!==0) jobKind = 0;
     var result = exploreResult(code, cmd);
-    if (cmd===0 && result.ok) markerBits = flags & 15;
+    if (cmd===0 && result.ok) markerBits = flags & activityMask;
     return result;
   });
 }
@@ -1053,7 +1105,7 @@ function waitForHost(cmd) {
   });
 }
 function syncMarkers(raw) {
-  var flags = exploreFlags(raw);
+  var flags = exploreFlags(raw) | (markerBits & 32);
   if (jobKind) {
     var state = invokeExplore('Pulse',-2);
     if (state < 300) {
@@ -1064,7 +1116,7 @@ function syncMarkers(raw) {
     }
   }
   if (jobKind || Date.now()<badgeUntil) flags |= 16;
-  if (!(flags & 31)) {
+  if (!(flags & activityMask)) {
     stopMarkers();
     return {ok:true};
   }
@@ -1072,17 +1124,31 @@ function syncMarkers(raw) {
   var status = invokeExplore('Pulse',flags);
   if (status < 0) {
     stopMarkers();
+    // A Unity scene change can discard the local overlay. Recheck the current
+    // room on Update and restore only visuals, never co-op or game actions.
+    if (status===-12 && !(flags & (8|16|32|64))) return exploreAction(0,raw);
+    if ((flags & activityMask)===32 && status===-12) return {ok:true};
     return exploreResult(status,0);
   }
-  markerBits = flags & 31;
-  taskInfo = (flags & 4) ? unpackTasks(invokeExplore('Pulse',-3)) : null;
+  markerBits = flags & activityMask;
+  if (flags & 32) {
+    savedPoints = invokeExplore('Pulse',-4);
+    if (!savedPoints) markerBits &= ~32;
+  }
+  var packet = null;
+  if (flags & (4|128|32768|65536)) {
+    try { packet=readReport(); } catch (_) { packet=null; }
+  }
+  scoutInfo = packet && (flags & (128|65536)) ? {dots:(flags&128)?packet.dots:[],alert:(flags&65536)?packet.alert:''} : null;
+  taskInfo = (flags & 4) ? unpackTasks(packet ? packet.tasks : invokeExplore('Pulse',-3)) : null;
+  if (taskInfo && packet) taskInfo.hints=packet.hints;
   return {ok:true};
 }
 
 rpc.exports = {
   ping: function () { return 'pong'; },
   explore: function(cmd,raw) {
-    if (cmd !== 1 && cmd !== 2) return {ok:false, err:'未知操作'};
+    if (cmd !== 1 && cmd !== 2 && !workshopCommand(cmd)) return {ok:false, err:'未知操作'};
     return exploreAction(cmd,raw);
   },
   setConfig: function (raw) {

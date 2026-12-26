@@ -5,8 +5,16 @@ using System.Collections.Generic;
 using RatTrainer;
 using UnityEngine;
 using Unity.Netcode;
+namespace Unity.Netcode.Components {
+ public class NetworkTransform {public bool CanCommitToTransform=true;}
+}
 namespace Unity.Collections {public enum Allocator {Temp}}
 namespace Unity.Netcode {
+ public class NetworkObject {
+    public bool IsSpawned;
+    public static int spawned;
+    public void Spawn(bool destroyWithScene){IsSpawned=true;spawned++;}
+ }
  public enum NetworkDelivery {ReliableSequenced}
  public class FastBufferReader {
     public int Position=8,Length=16;
@@ -49,20 +57,30 @@ namespace UnityEngine {
  public enum TextAnchor {MiddleCenter}
  public class Event {public static Event current=new Event();public EventType type;}
  public static class Screen {public static int height=1080,width=1920;}
+ public class Font {
+   public static Font CreateDynamicFontFromOSFont(string[] names,int px){return new Font();}
+ }
  public class GUIStyle {
+   public Font font;
    public GUIStyle(GUIStyle a){}
    public GUIStyle normal {get{return this;}}
    public Color textColor; public FontStyle fontStyle;public TextAnchor alignment;
    public GUIStyle label {get{return this;}} public int fontSize;
  }
- public class Texture2D {public static Texture2D whiteTexture;}
+ public class Texture2D { public Texture2D(int w,int h){} public void SetPixels(Color[] p){} public void Apply(bool a,bool b){} public static Texture2D whiteTexture;}
  public class GUI {
    public static GUIStyle skin=new GUIStyle(null);
    public static int depth;
    public static Color color;
    public static List<string> labels=new List<string>();
    public static void Label(Rect r,string s,GUIStyle st){labels.Add(s);}
-   public static void DrawTexture(Rect r, Texture2D t){}
+   public static int dots;
+   static Rect last;
+   public static void DrawTexture(Rect r, Texture2D t){
+       // Scene pins have a 6px outline. Don't count the 4px cutout in the chef's radar icon.
+       if(last.width==6 && last.height==6 && r.width==4 && r.height==4)dots++;
+       last=r;
+   }
  }
  public struct Rect {
    public float x,y,width,height;
@@ -74,21 +92,37 @@ namespace UnityEngine {
    public Color(float a,float b,float c,float d=1){}
  }
  public static class Time {public static float unscaledTime;public static int frameCount;}
- public class Camera {public Vector3 WorldToScreenPoint(Vector3 a){return new Vector3{x=100+a.x*100,y=350,z=1};}}
+ public class Camera {public static bool failOne;public Transform transform=new Transform();public Vector3 WorldToScreenPoint(Vector3 a){if(failOne){failOne=false;throw new Exception();}return new Vector3{x=100+a.x*100,y=350,z=1};}}
  public class Mathf {
     public static int Clamp(int x,int a,int b){return Math.Min(b,Math.Max(x,a));}
     public static float Clamp(float x,float a,float b){return Math.Min(b,Math.Max(x,a));}
  }
  public struct Vector3 {
     public float x,y,z;
+    public Vector3(float a,float b,float c){x=a;y=b;z=c;}
+    public static Vector3 up=new Vector3(0,1,0),down=new Vector3(0,-1,0);
+    public Vector3 normalized{get{return this;}}
+    public static Vector3 ProjectOnPlane(Vector3 p,Vector3 n){return p;}
+    public static Vector3 operator +(Vector3 a, Vector3 b){return new Vector3(a.x+b.x,a.y+b.y,a.z+b.z);}
+    public static Vector3 operator *(Vector3 a,float b){return new Vector3(a.x*b,a.y*b,a.z*b);}
     public static float Dot(Vector3 a,Vector3 b){return a.x*b.x;}
     public float sqrMagnitude{get{return x*x;}}
     public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3{x=a.x-b.x};}
     public static float Distance(Vector3 a,Vector3 b){return Math.Abs(a.x-b.x);}
  }
- public class Transform {public Vector3 position,forward=new Vector3{x=1};}
- public struct RaycastHit {public MonoBehaviour collider;}
+ public class Transform {public int rotation;public Vector3 position,forward=new Vector3{x=1};}
+ public struct RaycastHit {public Vector3 normal,point;public MonoBehaviour collider;}
+ public enum QueryTriggerInteraction {Ignore}
  public static class Physics {
+    public static bool blocked, noFloor;
+    public const int DefaultRaycastLayers=1;
+    public static bool Linecast(Vector3 a, Vector3 b,int mask,QueryTriggerInteraction q){return blocked;}
+    public static bool CheckSphere(Vector3 a,float r,int mask,QueryTriggerInteraction q){return blocked;}
+    public static bool CheckCapsule(Vector3 a,Vector3 b,float r,int mask,QueryTriggerInteraction q){return blocked;}
+    public static bool Raycast(Vector3 a,Vector3 b,out RaycastHit h,float range,int mask,QueryTriggerInteraction q){
+        h=new RaycastHit{normal=Vector3.up,point=b.y<0?a:new Vector3(6,0,0),collider=new MonoBehaviour()};
+        return !noFloor;
+    }
     public static MonoBehaviour hit;
     public static bool Linecast(Vector3 a,Vector3 b,out RaycastHit h){h=new RaycastHit{collider=hit};return hit!=null;}
  }
@@ -101,14 +135,22 @@ namespace UnityEngine {
    public bool isActiveAndEnabled=true, IsSpawned=true,IsOwner=true;
    public Transform transform=new Transform();
    public static List<object> all=new List<object>();
+   public string name;
    public GameObject gameObject;
+   public static PickUpInteractable Instantiate(PickUpInteractable p){return new PickUpInteractable();}
+   public NetworkObject net=new NetworkObject();
+   public RatEatable meal;
    public static void Destroy(GameObject go){GameObject.last=null;}
    public static T[] FindObjectsByType<T>(FindObjectsSortMode mode){return System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<T>(all));}
    public static T FindAnyObjectByType<T>(){return System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<T>(all));}
    public object parent;
    public T GetComponentInParent<T>() where T:class{return this as T ?? parent as T;}
    public T[] GetComponentsInChildren<T>(){return System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<T>(all.FindAll(i=>((MonoBehaviour)i).parent==this)));}
-   public T GetComponent<T>(){return default(T);}
+   public T GetComponent<T>(){
+    if (typeof(T)==typeof(NetworkObject))return (T)(object)net;
+    if (typeof(T)==typeof(RatEatable))return (T)(object)meal;
+    return default(T);
+   }
  }
 }
 public class Var<T>{public T Value;}
@@ -117,6 +159,8 @@ public enum GameState {InGame, Lobby}
 public enum LobbyVisibility {FriendsOnly,Private}
 public class GameManager {
  public static GameManager instance=new GameManager();
+ public Transform GetRatSpawnPoint(){return new Transform();}
+ public Transform GetChefSpawnPoint(){return new Transform();}
  public bool IsServer=true;
  public Var<GameState> CurrentGameState=new Var<GameState>();
  public Var<LobbyVisibility> LobbyVisibilityVar=new Var<LobbyVisibility>();
@@ -127,7 +171,23 @@ public class GameManager {
  public List<GameGoal> goals=new List<GameGoal>();
  public List<GameGoal> GetCurrentGoals(){return goals;}
 }
-public enum GameGoal {ClogToiletMale,ChewCables,OpenSafe}
+public enum GameGoal {ClogToiletMale,ChewCables,OpenSafe,HackComputer,PrankCall=14,ExtinguishCandles=16}
+public class Computer:MonoBehaviour {
+ public Var<bool> IsCompletedVar=new Var<bool>(); public Var<string> PuzzleTextVar=new Var<string>();
+}
+public enum CableColor {Red,Blue,Green,Purple}
+public class Puzzle {public List<CableColor> Sequence=new List<CableColor>{CableColor.Blue,CableColor.Red,CableColor.Purple};}
+public class ElectricalBox:MonoBehaviour {
+ public List<Puzzle> Puzzles=new List<Puzzle>{new Puzzle()};
+ public Puzzle CurrentPuzzle{get{return Puzzles[PuzzleIndexVar.Value];}}
+ public Var<int> PuzzleIndexVar=new Var<int>(), CurrentCableIndexVar=new Var<int>();
+}
+public class PhoneInteractable:MonoBehaviour {public Var<bool> IsCompletedVar=new Var<bool>(); public string WantedNumber="012340";}
+public class ExtinguishCandlesGoal:MonoBehaviour {public Var<int> CandlesExtinguishedVar=new Var<int>();public int RequiredAmount=7;}
+public class GameDifficultySettings {public static GameDifficultySettings Current=new GameDifficultySettings();}
+public class Mousetrap:MonoBehaviour {public Var<bool> HasTriggeredVar=new Var<bool>();public PickUpInteractable Pickup;}
+public class ShockTrap:MonoBehaviour {public Var<bool> HasChargeVar=new Var<bool>{Value=true};}
+
 public class SafeInteractable:MonoBehaviour {
  public Var<bool> WasCrackedVar=new Var<bool>();
  public Var<string> WantedCodeVar=new Var<string>();
@@ -142,13 +202,36 @@ public class SudokuNumberInteractable:MonoBehaviour {
  }
 }
 public class HighlightIfActive:MonoBehaviour {public static List<HighlightIfActive> All=new List<HighlightIfActive>();public GameGoal Goal;}
-public class Body {public bool enabled; public Body bounds;public Vector3 center;}
-public class PlayerController:MonoBehaviour {public Body CharacterController;}
+public class Body {
+ public bool enabled=true;
+ public Body bounds{get{return this;}}
+ public Transform transform=new Transform();
+ public Vector3 center{get{return transform.position;}}
+ public Vector3 extents=new Vector3(.1f,.2f,.1f);
+ public Unity.Netcode.Components.NetworkTransform sync=new Unity.Netcode.Components.NetworkTransform();
+ public T GetComponent<T>(){return (T)(object)sync;}
+}
+public class Poisonable:MonoBehaviour {
+ public Var<bool> IsTimingVar=new Var<bool>();public bool started;
+ public bool CanBeInteractedBy(PlayerController pc){return true;}
+ public void StartInteract(PlayerController pc){started=true;}
+}
+public class PrefabManager {
+ public static PrefabManager instance=new PrefabManager();
+ public PickUpInteractable CheeseTrianglePrefab=new PickUpInteractable{ItemId="cheese"},CheeseCubePrefab,Bread,Cookie,TomatoObject,OnionObject,CrumbPrefab,KeyPrefab,PoisonBottlePrefab,ShockTrapPrefab;
+}
+public class PlayerController:MonoBehaviour {
+ public Body CharacterController=new Body();
+ public ulong OwnerClientId=2;
+ public List<MonoBehaviour> LastInteractedInteractables=new List<MonoBehaviour>(), PossibleInteractables=new List<MonoBehaviour>();
+ public bool CanControlCharacter(){return true;}
+ public void TeleportTo(Vector3 p,int rotation){CharacterController.transform.position=p;transform.position=p;}
+}
 public class RatController:PlayerController {
  public enum RatState {Normal,Dead}
  public Var<RatState> RatStateVar=new Var<RatState>();
- public ulong OwnerClientId=2; public List<MonoBehaviour> PossibleInteractables=new List<MonoBehaviour>();
- public bool CanControlCharacter(){return true;}
+ public float Health,PoisonTimer;public bool IsPoisoned;
+ public Var<float> SprintAmountVar=new Var<float>();
  public float MaxInteractDistance=2;
  public Transform FirstPersonCameraPosition=new Transform();
  public Var<bool> InFirstPersonVar=new Var<bool>{Value=true}; public bool IsHeldByChef;
@@ -157,7 +240,7 @@ public class RatController:PlayerController {
  public PickUpInteractable HeldObject;
 }
 public class PickUpInteractable:MonoBehaviour {
- public bool HoldableByRat=true;
+ public string ItemId;public bool HoldableByRat=true;
  public object HeldBy,InteractingPlayer;
  public bool CanBeInteractedBy(RatController rat){return true;}
  public void StartInteract(RatController rat){rat.HeldObject=this;}
@@ -165,7 +248,8 @@ public class PickUpInteractable:MonoBehaviour {
 }
 public class RatEnterable {public object EnteredBy;}
 public class RatEatable:MonoBehaviour {
- public float FoodAmount=1;
+ public bool failScan;
+ public float FoodAmount {get { if(failScan) throw new InvalidOperationException(); return 1; }}
  public Var<bool> IsTimingVar=new Var<bool>(),IsPoisonedVar=new Var<bool>();
  public PickUpInteractable PickupInteractable=new PickUpInteractable();
  public RatEatable(float x,bool bad=false) {
@@ -187,7 +271,7 @@ public class SudokuObject:MonoBehaviour {
 }
 public class Tests {
  static int checks;
- static void Assert(bool ok){checks++; if(!ok)throw new Exception("Failed check "+checks);}
+ static void Assert(bool ok){checks++; if(!ok){Console.WriteLine("Failed check "+checks);throw new Exception("Failed check "+checks);}}
  static void Call(string name){
    var ob=GameObject.last;
    ob.GetType().GetMethod(name,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Invoke(ob,null);
@@ -239,7 +323,7 @@ public class Tests {
     var safe=new SafeInteractable();safe.WantedCodeVar.Value="0163";MonoBehaviour.all.Add(safe);
     g.goals.Add(GameGoal.OpenSafe);g.goals.Add(GameGoal.ChewCables);
     Time.unscaledTime+=2;Call("Update");GUI.labels.Clear();Call("OnGUI");
-    Assert(GUI.labels.Contains("BAR SAFE    /    0163"));
+    Assert(GUI.labels.Contains("保险箱   0163"));
     Assert(Explore.Pulse(-3)==(3|(2<<5)|(164<<10)));
     safe.WasCrackedVar.Value=true;Time.unscaledTime+=1;Call("Update");
     Assert(Explore.Pulse(-3)==(3|(2<<5)));
@@ -311,11 +395,101 @@ public class Tests {
     g.goals.Add(GameGoal.ChewCables);
     Explore.Pulse((10<<8)|6);Assert(Explore.Run(0)==0);
     GUI.labels.Clear();Call("Update");Call("OnGUI");
-    Assert(GUI.labels[0].StartsWith("CABLES") && GUI.labels.Count==4);
-    Assert(GUI.labels[2].StartsWith("FOOD") && GUI.labels[2].Contains("3.0m"));
+    Assert(GUI.labels[0].StartsWith("电缆") && GUI.labels.Count>=4);
+    Assert(GUI.labels[2].StartsWith("食物") && GUI.labels[2].Contains("3.0米"));
     Explore.Pulse(0);Call("Update");
+    // Private client: teleport only the locally owned and controllable actor.
+    MonoBehaviour.all.Clear(); HighlightIfActive.All.Clear();
+    Explore.Pulse(10<<8);
+    Assert(Explore.Run(31)==-29 && Explore.Run(32)==-29);
+    Assert(Explore.Run(30)==0 && Explore.Pulse(-4)==1);
+    Assert(Explore.Run(33)==0 && r.transform.position.x==6 && Explore.Pulse(-4)==3);
+    Assert(Explore.Run(31)==0 && r.transform.position.x==0);
+    Assert(Explore.Run(32)==0 && r.transform.position.x==6);
+    r.CharacterController.sync.CanCommitToTransform=false;
+    Assert(Explore.Run(35)==-28 && r.transform.position.x==6);
+    r.CharacterController.sync.CanCommitToTransform=true;
+    Physics.blocked=true;Assert(Explore.Run(35)==-32);Physics.blocked=false;
+    Physics.noFloor=true;Assert(Explore.Run(33)==-30 && Explore.Run(35)==-32);Physics.noFloor=false;
+    Assert(Explore.Run(35)==0 && r.transform.position.x==7);
+    Assert(Explore.Run(37)==-31);
+    Assert(Explore.Run(39)==0 && r.transform.position.x==0);
+    r.IsPoisoned=true;r.PoisonTimer=.7f;
+    Assert(Explore.Run(38)==0 && !r.IsPoisoned && r.PoisonTimer==0);
+    Assert(Explore.Run(38)==-20 && Explore.Run(44)==0 && r.Health==1 && r.SprintAmountVar.Value==1);
+    r.IsOwner=false;Assert(Explore.Run(30)==-19);r.IsOwner=true;
+    var first=new RatEatable(2);var second=new RatEatable(4);var third=new RatEatable(25);
+    var busy=new RatEatable(1);busy.PickupInteractable.HeldBy=r;
+    Assert(Explore.Run(34)==0 && r.transform.position.x==2);
+    Assert(Explore.Run(40)==-23 && Explore.Run(41)==-23 && Explore.Run(42)==-21);
+    Assert(Explore.Run(60)==-23 && NetworkObject.spawned==0);
+    var cheese=new PickUpInteractable{ItemId="cheese"};
+    cheese.transform.position.x=9;MonoBehaviour.all.Add(cheese);
+    Assert(Explore.Run(70)==0 && r.transform.position.x==9);
+    cheese.HeldBy=c;Assert(Explore.Run(70)==-31);
+    g.AllPlayerControllers[0]=c;Call("Update");Assert(Explore.Pulse(-4)==0);
+    Assert(Explore.Run(40)==-22);
+    var portion=new Poisonable{meal=first};c.PossibleInteractables.Add(portion);
+    Assert(Explore.Run(40)==207 && portion.started && c.LastInteractedInteractables.Contains(portion));
+    g.AllPlayerControllers[0]=r; r.TeleportTo(new Vector3(),0);
+    Explore.Pulse((10<<8)|64);Call("Update");
+    Assert(Explore.Run(60)==202 && BitConverter.ToInt32(bus.sent,4)==60 && NetworkObject.spawned==0);
+    Assert(Explore.Run(42)==-21 && Explore.Run(43)==-21);
+    Explore.Pulse(0);Call("Update");
+    Assert(Explore.Pulse(-4)==0 && bus.registered==null);
+    g.IsServer=true; Explore.Pulse((10<<8)|8); Assert(Explore.Run(0)==0);
+    bus.Deliver(2,9,60);Assert(NetworkObject.spawned==0);
+    Explore.Pulse((10<<8)|64);Call("Update");
+    bus.Deliver(2,10,42);Assert(!first.IsPoisonedVar.Value);
+    bus.Deliver(2,11,60);Assert(NetworkObject.spawned==1);
+    bus.Deliver(2,12,60);Assert(NetworkObject.spawned==1 && BitConverter.ToInt32(bus.sent,4)==-35);
+    Time.unscaledTime+=2;bus.Deliver(2,13,40);
+    Assert(first.IsPoisonedVar.Value && !second.IsPoisonedVar.Value && !busy.IsPoisonedVar.Value);
+    Assert(Explore.Run(41)==1 && !first.IsPoisonedVar.Value);
+    Assert(Explore.Run(42)==2 && !third.IsPoisonedVar.Value && !busy.IsPoisonedVar.Value);
+    Assert(Explore.Run(42)==-27 && Explore.Run(43)==2 && !second.IsPoisonedVar.Value);
+    Physics.blocked=true;Assert(Explore.Run(60)==-25);Physics.blocked=false;
+    Assert(Explore.Run(61)==-24 && Explore.Run(60)==1 && NetworkObject.spawned==2);
+    g.LobbyVisibilityVar.Value=LobbyVisibility.FriendsOnly;Call("Update");
+    Assert(Explore.Run(60)==-1 && Explore.Run(42)==-1 && Explore.Run(30)==-1);
+    g.LobbyVisibilityVar.Value=LobbyVisibility.Private;g.IsServer=false;
+    MonoBehaviour.all.Clear();g.goals.Clear();r.TeleportTo(new Vector3(),0);
+    var box=new ElectricalBox(); var cpu=new Computer();cpu.PuzzleTextVar.Value="23+47 = ?";
+    var phone=new PhoneInteractable();var candle=new ExtinguishCandlesGoal();candle.CandlesExtinguishedVar.Value=4;
+    var zap=new ShockTrap();zap.transform.position.x=7;
+    var trap=new Mousetrap();trap.transform.position.x=2;
+    MonoBehaviour.all.AddRange(new object[]{box,cpu,phone,candle,trap,zap});
+    g.goals.Add(GameGoal.ChewCables);g.goals.Add(GameGoal.HackComputer);
+    int scope=(10<<8)|128|32768|65536|131072|(8<<18)|4;
+    Explore.Pulse(scope);Assert(Explore.Run(0)==0);
+    Call("Update");GUI.labels.Clear();Call("OnGUI");
+    string snap=Explore.Report();
+    Assert(snap.Contains("23 + 47 = 70") && snap.Contains("蓝 → 红 → 紫"));
+    Assert(snap.Contains("[3,0,-20]") && snap.Contains("捕鼠夹"));
+    Assert(GUI.labels.Exists(x=>x.Contains("电击陷阱")));
+    trap.HasTriggeredVar.Value=true;zap.HasChargeVar.Value=false;box.CurrentCableIndexVar.Value=1;
+    Time.unscaledTime+=1;Call("Update");GUI.labels.Clear();Call("OnGUI");
+    Assert(!Explore.Report().Contains("蓝") && Explore.Report().Contains("红 → 紫"));
+    Assert(!GUI.labels.Exists(x=>x.Contains("捕鼠夹")||x.Contains("电击陷阱")));
+    g.goals.Clear();g.goals.Add(GameGoal.PrankCall);g.goals.Add(GameGoal.ExtinguishCandles);
+    Time.unscaledTime+=1;Call("Update");
+    Assert(Explore.Report().Contains("012340") && Explore.Report().Contains("4 / 7"));
+    Assert(Explore.SumHint("100+2=?")==null && Explore.SumHint("2 * 2 = ?")==null);
+    g.goals.Clear();g.RatCage=null;MonoBehaviour.all.Clear();
+    for(int i=0;i<60;i++)new RatEatable(3+i*.01f);
+    Explore.Pulse((10<<8)|2);Call("Update");GUI.dots=0;GUI.labels.Clear();Call("OnGUI");
+    Assert(GUI.dots==60 && GUI.labels.Count>3);
+    Explore.Pulse((20<<8)|2|128);GUI.dots=0;Call("OnGUI");Assert(GUI.dots==60);
+    Camera.failOne=true;GUI.dots=0;Call("OnGUI");Assert(GUI.dots==59 && GameObject.last!=null);
+    GUI.dots=0;Call("OnGUI");Assert(GUI.dots==60);
+    var stale=(RatEatable)MonoBehaviour.all[15];
+    stale.failScan=true;Time.unscaledTime+=1;Call("Update");GUI.dots=0;Call("OnGUI");
+    Assert(GUI.dots==59 && Explore.Report().Contains("[5,"));
+    stale.failScan=false;Time.unscaledTime+=1;Call("Update");GUI.dots=0;Call("OnGUI");
+    Assert(GUI.dots==60);
+    Explore.Pulse(0);Call("Update");Assert(Explore.Report()=="{}");
     Console.WriteLine(checks+" checks passed");
     Console.WriteLine("Guest preview, normal pickup, marker rendering, opt-in requests and replies, sender checks, cooldown, shutdown passed.");
  }
 }
-public class ChefController:PlayerController{}
+public class ChefController:PlayerController{public RatController HeldRat;}

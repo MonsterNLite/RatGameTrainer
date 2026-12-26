@@ -21,29 +21,38 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QLinearGradient,
+    QRadialGradient,
     QPixmap,
     QIcon,
     QCursor,
 )
 from PySide6.QtWidgets import QApplication, QWidget, QSystemTrayIcon
-from art import sprite, glow, panorama
+from art import sprite
 from worker import FridaWorker, DEFAULT_CONFIG, MARKERS, HOST_ONLY_KEYS, setup_logging, resource_path, VERSION
 
-W, H = 962, 702
-TEXT, SUB, DIM = "#f4f8ff", "#bbcadd", "#9caec6"
-MINT, BLUE, LILAC, GOLD, PINK = "#83efda", "#92c8ff", "#c2afff", "#ffcf8a", "#ff9db7"
-BORDER, CARD = "#20d4e9ff", "#133a5576"
+W, H = 1000, 660
+TEXT, SUB, DIM = "#f7f7f7", "#c6c6c6", "#a0a0a0"
+ACCENT, INACTIVE = "#eeeeee", "#dadada"
+BORDER = "#1affffff"
 LEFT, CENTER, RIGHT = [a | Qt.AlignVCenter for a in (Qt.AlignLeft, Qt.AlignHCenter, Qt.AlignRight)]
+ORDER = (0, 1, 2, 6, 8, 7, 3, 4, 5)
 PAGES = [
-    ("person", "角色控制"),
-    ("fly", "飞行模式"),
-    ("camera", "镜头调节"),
-    ("room", "房间控制"),
-    ("layers", "方案管理"),
-    ("settings", "偏好设置"),
-    ("eye", "探索助手"),
+    ("person", "角色"),
+    ("fly", "飞行"),
+    ("camera", "镜头"),
+    ("room", "房间"),
+    ("layers", "方案"),
+    ("settings", "设置"),
+    ("eye", "探索"),
+    ("tool", "工具"),
+    ("radar", "雷达"),
 ]
+ITEMS = ("三角奶酪", "奶酪块", "面包", "饼干", "番茄", "洋葱", "面包屑", "钥匙", "毒药瓶", "电击陷阱")
+ITEM_ICONS = ("food", "cube", "bread", "cookie", "tomato", "onion", "crumb", "unlock", "bottle", "bolt")
 KEYS = {
+    "radar": "M",
+    "traps": "N",
+    "reticle": "P",
     "rat_god": "1",
     "rat_sprint": "2",
     "rat_hunger": "3",
@@ -59,6 +68,12 @@ KEYS = {
     "sudoku": "B",
     "pull_food": "Q",
     "show_players": "X",
+    "tool:30": "Z",
+    "tool:31": "E",
+    "tool:33": "Y",
+    "tool:38": "H",
+    "tool:40": "J",
+    "tool:41": "K",
 }
 # Order matches GameGoal. Only the current two goals are sent by the helper.
 GOAL_INFO = (
@@ -84,6 +99,16 @@ GOAL_INFO = (
 )
 
 NAMES = {
+    "radar": "小地图雷达",
+    "traps": "陷阱透视",
+    "reticle": "中心准星",
+    "alert": "危险预警",
+    "alert_range": "预警距离",
+    "air_control": "空中操控",
+    "sensitivity": "第一人称灵敏度",
+    "free_speed": "自由镜头速度",
+    "follow_dist": "跟随距离",
+    "carry": "搬运时保持加速度",
     "rat_god": "无敌锁血",
     "rat_sprint": "无限冲刺",
     "rat_hunger": "无限饱食",
@@ -96,6 +121,13 @@ NAMES = {
     "normal": "恢复常规移动",
     "sudoku": "速解数独",
     "team_share": "房间协作",
+    "supply_share": "物品协作",
+    "tool:30": "记录位置",
+    "tool:31": "前往标记",
+    "tool:33": "准星传送",
+    "tool:38": "自身解毒",
+    "tool:40": "食物下毒",
+    "tool:41": "食物消毒",
     "pull_food": "吸取食物",
     "show_players": "角色透视",
     "show_food": "食物透视",
@@ -126,6 +158,11 @@ NAMES = {
     "chef": "厨师胜利",
 }
 LIMITS = {
+    "alert_range": (2, 25, 1),
+    "air_control": (0.25, 3, 0.25),
+    "free_speed": (0.25, 5, 0.25),
+    "follow_dist": (0.5, 3, 0.25),
+    "sensitivity": (0.25, 2, 0.25),
     "explore_range": (5, 100, 5),
     "rat_speed": (1, 5, 0.25),
     "chef_speed": (1, 5, 0.25),
@@ -169,7 +206,7 @@ def acrylic(hwnd, on):
         class Attr(ct.Structure):
             _fields_ = [("key", ct.c_int), ("policy", ct.c_void_p), ("size", ct.c_size_t)]
 
-        policy = (ct.c_int * 4)(4 if on else 0, 0, 0x22151121, 0)
+        policy = (ct.c_int * 4)(4 if on else 0, 0, 0x36181818, 0)
         data = Attr(19, ct.addressof(policy), ct.sizeof(policy))
         return bool(USER.SetWindowCompositionAttribute(wt.HWND(hwnd), ct.byref(data))) and on
     except (OSError, AttributeError):
@@ -227,11 +264,11 @@ class Hint(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setBrush(QColor("#ef152333"))
-        p.setPen(QColor("#5583efda"))
+        p.setBrush(QColor("#ef222222"))
+        p.setPen(QColor("#55d1d1d1"))
         p.drawRoundedRect(QRectF(1, 1, 388, 44), 14, 14)
         p.setFont(font(14, True))
-        p.setPen(QColor(MINT))
+        p.setPen(QColor(ACCENT))
         p.drawText(self.rect(), CENTER, QFontMetrics(p.font()).elidedText(self.msg, Qt.ElideRight, 358))
         p.end()
 
@@ -250,19 +287,19 @@ class Answer(Hint):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setBrush(QColor("#f016253b"))
-        p.setPen(QColor("#6683efda"))
+        p.setBrush(QColor("#f0252525"))
+        p.setPen(QColor("#66d1d1d1"))
         p.drawRoundedRect(QRectF(1, 1, 284, 324), 14, 14)
-        p.setPen(QColor(MINT))
+        p.setPen(QColor(ACCENT))
         p.setFont(font(15, True))
-        p.drawText(QRectF(18, 6, 252, 30), LEFT, "数独答案    /    本机预览")
+        p.drawText(QRectF(18, 6, 252, 30), LEFT, "数独答案")
         p.setFont(font(17, True))
         for y, row in enumerate(self.rows):
             for x, val in enumerate(row):
                 rect = QRectF(17 + 28 * x, 40 + 28 * y, 27, 27)
                 even = (x // 3 + y // 3) % 2 == 0
-                p.fillRect(rect, QColor("#2047c9bc" if even else "#147b98c5"))
-                p.setPen(QColor(MINT if even else TEXT))
+                p.fillRect(rect, QColor("#20a7a7a7" if even else "#14989898"))
+                p.setPen(QColor(ACCENT if even else TEXT))
                 p.drawText(rect, CENTER, val)
         p.setPen(QColor(SUB))
         p.setFont(font(12))
@@ -276,7 +313,7 @@ class Panel(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
         self.setWindowTitle("Rat Game  ·  修改器")
-        self.setWindowIcon(QIcon(sprite("logo", MINT, 64)))
+        self.setWindowIcon(QIcon(sprite("logo", ACCENT, 64)))
         self.offline = offline
         self.cfg = DEFAULT_CONFIG.copy()
         self.prefs = PREFS.copy()
@@ -286,6 +323,14 @@ class Panel(QWidget):
         if not offline:
             self.read_prefs()
         self.page = 0
+        self.item_slot = 0
+        self.from_x = self.nav_x(0)
+        self.page_time = self.hover_time = self.motion_end = 0.0
+        self.hover_out = ""
+        self.dialog_start = 0.0
+        self.dialog_key = ""
+        self.motion = QTimer(self)
+        self.motion.timeout.connect(self.frame)
         self.role = 0
         self.pane = 0
         self.state = {}
@@ -323,7 +368,7 @@ class Panel(QWidget):
             self.worker = FridaWorker(self.events, self.cfg.copy, js)
             self.worker.start()
             self.tray = QSystemTrayIcon(self.windowIcon(), self)
-            self.tray.setToolTip("Rat Game  ·  Home 显示 / 隐藏")
+            self.tray.setToolTip("小鼠助手")
             self.tray.activated.connect(self.tray_click)
             self.tray.show()
             self.clock.start(20)
@@ -368,6 +413,9 @@ class Panel(QWidget):
         if self.screen() != target or not target.availableGeometry().intersects(self.frameGeometry()):
             self.fit(target)
         self.hint.hide()
+        self.from_x = self.nav_x(self.page)
+        self.page_time = time.monotonic()
+        self.animate()
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -530,7 +578,7 @@ class Panel(QWidget):
                 if not self.can_explore() or old_server != s.get("isServer"):
                     self.clear_explore()
                 if not s.get("privateRoom"):
-                    self.cfg["team_share"] = False
+                    self.cfg["team_share"] = self.cfg["supply_share"] = False
                 if self.guest():
                     for k in HOST_ONLY_KEYS:
                         self.cfg[k] = False
@@ -568,16 +616,21 @@ class Panel(QWidget):
         return self.state.get("state", -1) >= 1 and not self.state.get("isServer")
 
     def can_explore(self):
-        return self.state.get("state") == 3 and (self.state.get("privateRoom") or self.state.get("isServer"))
+        return self.state.get("state") == 3 and bool(
+            self.state.get("privateRoom")
+            or (self.state.get("isServer") and self.state.get("players", 1) <= 1)
+        )
 
     def clear_explore(self):
+        self.state.pop("points", None)
         self.state.pop("tasks", None)
+        self.state.pop("scout", None)
         self.state.pop("exploreJob", None)
         self.answer.hide()
         self.sudoku_ack = False
         for k in MARKERS:
             self.cfg[k] = False
-        if self.modal in ("sudoku", "team_share"):
+        if self.modal in ("sudoku", "team_share", "supply_share") or self.modal.startswith("batch:"):
             self.modal = ""
 
     def can_end(self):
@@ -628,10 +681,25 @@ class Panel(QWidget):
 
     def act(self, k):
         self.focus_id = ""
+        if k == "camera_page":
+            k = "nav:2"
+        if k == "edit_keys":
+            k = "tab:1"
         if k.startswith("nav:"):
+            t = min(1, (time.monotonic() - self.page_time) / 0.19)
+            self.from_x = self.nav_x(self.page) + (self.from_x - self.nav_x(self.page)) * (1 - t) ** 3
+            self.page_time = time.monotonic()
+            self.animate()
             self.page = int(k[-1])
             self.pane = 0
+        elif k.startswith("item:"):
+            self.item_slot = int(k.split(":")[1])
+        elif k.startswith("tool:"):
+            self.run_tool(int(k.split(":")[1]))
         elif k.startswith("tab:"):
+            self.from_x = self.nav_x(self.page)
+            self.page_time = time.monotonic()
+            self.animate()
             if self.page == 0:
                 self.role = int(k[-1])
             else:
@@ -649,9 +717,9 @@ class Panel(QWidget):
                 self.worker.post("reset_all")
             self.toast("全部功能已重置，已保存的方案保留")
         elif k == "normal":
-            for key in ("rat_speed", "chef_speed", "rat_jump", "flight"):
+            for key in ("rat_speed", "chef_speed", "rat_jump", "air_control", "carry", "flight"):
                 self.cfg[key] = DEFAULT_CONFIG[key]
-            self.toast("已关闭飞行并还原移动速度和跳跃力度")
+            self.toast("已还原角色移动并关闭飞行")
         elif k == "free_cam":
             if not self.cfg["test_mode"]:
                 self.toast("请先开启测试模式")
@@ -672,19 +740,20 @@ class Panel(QWidget):
             self.request_explore(k)
         elif k in MARKERS and not self.cfg[k] and not self.can_explore():
             self.toast("请先进入单人或私人对局")
-        elif k == "team_share" and self.state.get("exploreJob"):
+        elif k in ("team_share", "supply_share") and self.state.get("exploreJob"):
             self.toast("请先停止正在执行的操作")
-        elif k == "team_share" and not self.cfg[k]:
+        elif k in ("team_share", "supply_share") and not self.cfg[k]:
             if not self.state.get("privateRoom"):
                 self.toast("协作需要私人房间")
             else:
-                self.modal = "team_share"
+                self.modal = k
         elif k in HOST_ONLY_KEYS and self.guest():
             self.toast("此功能仅房主可用")
         elif k in PREFS or k in self.cfg:
             v = not (self.prefs if k in PREFS else self.cfg)[k]
             self.tweens[k] = (time.monotonic(), v)
             self.set_value(k, v)
+            self.animate()
             self.toast(
                 NAMES[k]
                 + ("已开启" if v else "已关闭")
@@ -711,11 +780,17 @@ class Panel(QWidget):
             self.modal = ""
             if action.startswith("save:"):
                 self.save_slot(action[-1])
-            elif action == "team_share" and self.can_explore() and self.state.get("privateRoom"):
+            elif action.startswith("batch:"):
+                self.run_tool(int(action.split(":")[1]), True)
+            elif (
+                action in ("team_share", "supply_share")
+                and self.can_explore()
+                and self.state.get("privateRoom")
+            ):
                 self.answer.hide()
                 self.sudoku_ack = False
-                self.set_value("team_share", True)
-                self.toast("协作已启用，双方均需使用本版并打开协作")
+                self.set_value(action, True)
+                self.toast(NAMES[action] + "已开启")
             elif action == "sudoku":
                 self.sudoku_ack = True
                 self.request_explore(action)
@@ -736,7 +811,7 @@ class Panel(QWidget):
         elif k.startswith("load:"):
             if k[-1] in self.slots:
                 data = self.slots[k[-1]].copy()
-                data["team_share"] = False
+                data["team_share"] = data["supply_share"] = False
                 if not self.can_explore():
                     for key in MARKERS:
                         data[key] = False
@@ -757,7 +832,7 @@ class Panel(QWidget):
         self.update()
 
     def save_slot(self, n):
-        self.slots[n] = dict(self.cfg, team_share=False)
+        self.slots[n] = dict(self.cfg, team_share=False, supply_share=False)
         self.toast("已保存到方案 " + n)
         self.save()
 
@@ -767,7 +842,10 @@ class Panel(QWidget):
 
     def slide(self, k, x):
         lo, hi, step = LIMITS[k]
-        fraction = max(0, min(1, (x - 615) / 202))
+        rect = self.controls.get("slide:" + k)
+        if not rect:
+            return
+        fraction = max(0, min(1, (x - rect.left() - 10) / (rect.width() - 20)))
         v = lo + step * round(fraction * (hi - lo) / step)
         self.set_value(k, 0 if k.endswith("_fov") and v == lo else v)
 
@@ -794,7 +872,10 @@ class Panel(QWidget):
         else:
             h = self.hit(e.position())
             if h != self.hover:
+                self.hover_time = time.monotonic()
+                self.hover_out = self.hover
                 self.hover = h
+                self.animate()
                 self.setCursor(Qt.PointingHandCursor if h else Qt.ArrowCursor)
                 self.update()
 
@@ -871,28 +952,29 @@ class Panel(QWidget):
         self.p.drawPixmap(QPointF(x, y), sprite(name, c, size))
 
     def control(self, k, x, y, w, h):
-        self.controls[k] = QRectF(x, y, w, h)
+        self.controls[k] = QRectF(x, y + self.p.transform().dy() / self.scale, w, h)
         return self.hover == k or self.pressed == k
 
-    def button(self, k, x, y, w, h, label, active=False, enabled=True):
+    def button(self, k, x, y, w, h, label, active=False, enabled=True, ic=None):
         hot = enabled and self.control(k, x, y, w, h)
-        bg = ("#b3f9ed" if hot else MINT) if active and enabled else ("#2dffffff" if hot else "#12ffffff")
-        self.box(x, y, w, h, 8, bg, None if active and enabled else BORDER)
-        self.text(
-            x + 4,
-            y,
-            w - 8,
-            h,
-            label,
-            13,
-            ("#102933" if active else TEXT) if enabled else "#7c8ca4",
-            True,
-            CENTER,
+        primary = active and enabled
+        bg = (
+            ("#cccccc" if self.pressed == k else "#ffffff" if hot else "#ebebeb")
+            if primary
+            else self.surface(k) if enabled else "#07ffffff"
         )
+        if enabled and self.pressed == k:
+            x, y, w, h = x + 1, y + 1, w - 2, h - 2
+        self.box(x, y, w, h, 7, bg, None if primary else BORDER)
+        c = ("#171717" if primary else TEXT) if enabled else "#989898"
+        if ic:
+            tw = QFontMetrics(font(14, True)).horizontalAdvance(label)
+            self.icon(ic, x + (w - tw - 25) / 2, y + h / 2 - 9, 18, c)
+        self.text(x + (24 if ic else 0), y, w - (24 if ic else 0), h, label, 14, c, True, CENTER)
 
     def cap(self, x, y, w, label, accent=False):
-        self.box(x, y, w, 24, 6, "#2a0b1527", BORDER)
-        self.text(x, y, w, 24, label, 12, MINT if accent else SUB, True, CENTER)
+        self.box(x, y, w, 24, 5, "#30101010", "#42ffffff" if accent else "#27ffffff")
+        self.text(x, y - 1, w, 24, label, 12, TEXT if accent else SUB, True, CENTER)
 
     def switch(self, k, x, y, on, locked=False):
         d = float(on)
@@ -903,450 +985,666 @@ class Panel(QWidget):
                 del self.tweens[k]
             else:
                 d = 1 - (1 - t) ** 3 if dest else (1 - t) ** 3
-        self.box(x, y, 44, 24, 12, MINT if on else "#40091928", None if on else "#789fb1ca")
-        self.box(x + 5 + 20 * d, y + 5, 14, 14, 7, "#123642" if on else (DIM if locked else "#dae5f4"))
+        level = int(48 + 190 * d)
+        self.box(
+            x, y, 40, 22, 11, QColor(level, level, level), None if on else "#666666" if locked else "#aaaaaa"
+        )
+        knob = int(233 - 200 * d)
+        self.box(x + 4 + 18 * d, y + 4, 14, 14, 7, "#888888" if locked else QColor(knob, knob, knob))
+
+    @staticmethod
+    def nav_x(i):
+        return 24 + 106 * ORDER.index(i)
+
+    def animate(self):
+        self.motion_end = time.monotonic() + 0.22
+        if not self.motion.isActive():
+            self.motion.start(16)
+        self.update()
+
+    def frame(self):
+        if time.monotonic() >= self.motion_end:
+            self.motion.stop()
+        self.update()
+
+    def surface(self, k):
+        if k and k == self.pressed:
+            return "#30ffffff"
+        progress = min(1, (time.monotonic() - self.hover_time) / 0.14)
+        level = progress if k and k == self.hover else 1 - progress if k and k == self.hover_out else 0
+        return f"#{int(14+18*level):02x}ffffff"
 
     def backdrop(self):
         p = self.p
         path = QPainterPath()
-        path.addRoundedRect(QRectF(0.5, 0.5, W - 1, H - 1), 16, 16)
+        path.addRoundedRect(QRectF(0, 0, W, H), 16, 16)
         p.setClipPath(path)
-        p.fillPath(path, QColor("#cd101827" if self.glass else "#141e30"))
-        glow(p, 139, 32, 465, "#58395d80")
-        glow(p, 832, 84, 455, "#4c554a91")
-        glow(p, 527, 685, 410, "#30106d77")
-        p.fillRect(0, 0, 202, H, QColor("#42101a2b"))
-        p.fillRect(201, 0, 1, H, QColor(BORDER))
+        g = QLinearGradient(100, 0, 840, H)
+        for stop, gray in ((0, 42), (0.38, 23), (0.72, 18), (1, 32)):
+            g.setColorAt(stop, QColor(gray, gray, gray, 213 if self.glass else 252))
+        p.fillPath(path, g)
+        sheen = QRadialGradient(270, -210, 760)
+        sheen.setColorAt(0, QColor("#25ffffff"))
+        sheen.setColorAt(1, QColor("#00ffffff"))
+        p.fillPath(path, sheen)
 
     def shell(self):
-        self.icon("logo", 23, 22, 41)
-        self.text(76, 20, 124, 25, "Rat Game", 19, TEXT, True)
-        self.text(77, 44, 122, 20, "TRAINER   /   2.3", 11, DIM, True)
-        self.text(27, 92, 145, 20, "游戏", 12, DIM, True)
-        self.text(27, 378, 145, 20, "管理", 12, DIM, True)
-        for i, (ico, name) in enumerate(PAGES):
-            y = (121 + i * 48) if i < 4 else (313 if i == 6 else 407 + (i - 4) * 48)
-            hot = self.control("nav:" + str(i), 14, y, 174, 42)
-            if self.page == i or hot:
-                self.box(14, y, 174, 42, 10, "#2185ecdf" if self.page == i else "#11ffffff")
-            if self.page == i:
-                self.box(14, y + 11, 3, 20, 1.5, MINT)
-            color = MINT if self.page == i else (TEXT if hot else SUB)
-            self.icon(ico, 31, y + 11, 20, color)
-            self.text(65, y, 118, 42, name, 15, color, i == self.page)
-            if i == 1 and self.cfg["flight"]:
-                self.box(166, y + 18, 6, 6, 3, MINT)
-        hot = self.control("reset", 14, 553, 174, 43)
-        if hot:
-            self.box(14, 553, 174, 43, 9, "#24ff98ae")
-        self.icon("reset", 29, 565, 19, PINK if hot else SUB)
-        self.text(58, 553, 66, 43, "全部重置", 14, TEXT)
-        if self.hot("reset"):
-            self.cap(127, 563, 54, self.hot("reset"))
-        self.box(22, 609, 158, 1, 0, BORDER)
-        c = MINT if self.state else (PINK if "失败" in self.conn or "异常" in self.conn else GOLD)
-        self.box(25, 635, 8, 8, 4, c)
-        self.text(45, 625, 141, 26, self.conn, 14, TEXT, True)
-        self.text(45, 651, 147, 20, "PID  " + str(self.pid) if self.pid else "Rat Game.exe", 12, DIM)
-        self.text(230, 14, 290, 46, PAGES[self.page][1], 25, TEXT, True)
-        self.control("home", 645, 17, 136, 36)
-        self.cap(650, 23, 53, "Home", self.hover == "home")
-        self.text(712, 17, 78, 36, "显示 / 隐藏", 12, SUB)
-        for i, k in enumerate(["pin", "min", "close"]):
-            x = 809 + 43 * i
-            hot = self.control(k, x, 15, 38, 38)
-            if hot:
-                self.box(x, 15, 38, 38, 9, "#c1c8465f" if k == "close" else "#25ffffff")
-            self.icon(k, x + 10, 25, 18, MINT if k == "pin" and self.prefs["pin"] else TEXT)
-        if self.notice:
-            self.text(233, 660, 696, 26, self.notice, 13, MINT, True)
-        else:
-            self.icon("key", 232, 665, 17, DIM)
-            hints = [
-                "滚轮微调倍率，单击数值恢复默认",
-                "松开升降键悬停，切出游戏时自动停止升降",
-                "滑到最左或单击数值可恢复游戏原始视野",
-                "结算前需要再次确认",
-                "方案保存在本机，启动时不会自动载入",
-                "Home 全局生效，功能键仅在游戏或本面板中响应",
-                "成员独立使用时保持协作关闭，操作前请与队友约定",
-            ]
-            self.text(258, 660, 534, 26, hints[self.page], 12, SUB)
-            count = sum(
-                self.cfg[k] != v
-                for k, v in DEFAULT_CONFIG.items()
-                if k not in ("fly_rate", "fly_smooth", "fly_boost", "sync_speed", "explore_range")
-            )
-            self.text(790, 660, 142, 26, f"已启用  {count}  项", 12, MINT if count else DIM, False, RIGHT)
-
-    def hero(self):
-        self.p.drawPixmap(230, 76, panorama())
-        self.box(230, 76, 704, 126, 15, "#00000000", BORDER)
+        self.icon("logo", 21, 12, 38)
+        self.text(69, 8, 104, 44, "小鼠助手", 19, TEXT, True)
+        self.box(178, 22, 1, 18, 0, "#31ffffff")
         s = self.state
         live = s.get("state", -1) >= 1
-        label = ("房主" if s.get("isServer") else "客人") if live else "未进入房间"
-        title = s.get("stateName", self.conn)
-        self.text(252, 87, 145, 36, title, 20, TEXT, True)
-        offset = 252 + QFontMetrics(font(20, True)).horizontalAdvance(title) + 16
-        self.text(
-            offset,
-            89,
-            330,
-            33,
-            " /    " + label + ("    ·    " + s.get("roleName", "—") if live else ""),
-            13,
-            "#cddff1",
-        )
-        for i, (key, name, ic, c) in enumerate(
-            [
-                ("hp", "生命", "heart", PINK),
-                ("sprint", "冲刺", "bolt", BLUE),
-                ("hunger", "饱食", "food", GOLD),
-            ]
+        self.box(202, 28, 7, 7, 3.5, TEXT if s else "#00000000", SUB)
+        desc = [s.get("stateName") or self.conn]
+        if live:
+            desc.extend(["房主" if s.get("isServer") else "成员", s.get("roleName")])
+        self.text(220, 11, 380, 40, "   /   ".join(filter(None, desc)), 13, SUB)
+        for k, x, w in (("reset", 601, 144), ("home", 753, 76)):
+            if self.control(k, x, 13, w, 36):
+                self.box(x, 13, w, 36, 7, self.surface(k))
+        self.icon("reset", 611, 22, 18)
+        self.text(637, 13, 42, 36, "重置", 13)
+        if self.hot("reset"):
+            self.cap(677, 19, 61, self.hot("reset"))
+        self.cap(761, 19, 60, "Home")
+        self.box(839, 22, 1, 18, 0, BORDER)
+        for i, k in enumerate(("pin", "min", "close")):
+            x = 851 + 44 * i
+            hot = self.control(k, x, 13, 38, 36)
+            pinned = k == "pin" and self.prefs["pin"]
+            if hot or pinned:
+                self.box(x, 13, 38, 36, 6, "#37ffffff" if hot and k == "close" else self.surface(k))
+            self.icon(k, x + 10, 22, 18, TEXT if hot or pinned else SUB)
+
+        self.box(0, 61, W, 53, 0, "#24000000")
+        self.box(0, 114, W, 1, 0, BORDER)
+        t = min(1, (time.monotonic() - self.page_time) / 0.19)
+        x = self.nav_x(self.page) + (self.from_x - self.nav_x(self.page)) * (1 - t) ** 3
+        self.box(x + 4, 68, 96, 40, 7, "#11ffffff")
+        self.box(x + 27, 112, 52, 3, 1.5, TEXT)
+        for i in ORDER:
+            ico, label = PAGES[i]
+            x = self.nav_x(i)
+            k = f"nav:{i}"
+            hot = self.control(k, x, 62, 104, 51)
+            if hot and i != self.page:
+                self.box(x + 4, 68, 96, 40, 7, self.surface(k))
+            c = TEXT if i == self.page or hot else SUB
+            self.icon(ico, x + 23, 78, 20, c)
+            self.text(x + 51, 62, 48, 51, label, 15, c, i == self.page)
+            if i in (1, 8) and self.cfg["flight" if i == 1 else "radar"]:
+                self.box(x + 88, 76, 5, 5, 2.5, TEXT)
+        self.box(24, 606, 952, 1, 0, BORDER)
+        for i, (key, label, ic) in enumerate(
+            (("hp", "生命", "heart"), ("sprint", "体力", "bolt"), ("hunger", "饱食", "food"))
         ):
-            x = 253 + i * 132
-            self.icon(ic, x, 140, 16, c)
-            self.text(x + 22, 135, 45, 26, name, 13, TEXT)
+            x = 26 + i * 164
+            self.icon(ic, x, 623, 18)
+            self.text(x + 25, 615, 32, 34, label, 12, SUB)
             value = s.get(key)
-            self.text(x + 60, 135, 47, 26, "—" if value is None else f"{value}%", 13, TEXT, True, RIGHT)
-            self.box(x, 171, 107, 4, 2, "#34e4f0ff")
+            self.box(x + 59, 631, 48, 3, 1.5, "#3fffffff")
             if value:
-                self.box(x, 171, max(3, min(value, 100) * 1.07), 4, 2, c)
+                self.box(x + 59, 631, max(3, min(value, 100) * 0.48), 3, 1.5, TEXT)
+            self.text(x + 108, 615, 39, 34, "—" if value is None else f"{value}%", 12, TEXT, True, RIGHT)
+        status = self.notice
+        if not status:
+            if self.page in (6, 7, 8) and not self.can_explore():
+                status = "进入单人或私人对局后可用"
+            elif self.hover.startswith("slide:"):
+                status = "滚轮微调    /    右键还原"
+            elif self.hover.startswith("orig:"):
+                status = "点击还原默认值"
+            elif self.hover == "home":
+                status = "按 Home 隐藏或唤出面板"
+            elif self.hover == "close":
+                status = "退出并还原设置"
+            elif self.hover == "reset":
+                status = "重置全部功能，保留已存方案"
+            elif self.hover == "pin":
+                status = "取消置顶" if self.prefs["pin"] else "窗口置顶"
+            else:
+                active = sum(1 for key, v in self.cfg.items() if v != DEFAULT_CONFIG[key])
+                status = f"已调整  {active}  项" if active else "默认设置"
+        self.text(509, 614, 464, 36, status, 13, TEXT if self.notice else SUB, False, RIGHT)
 
-    def tabs(self, titles, selected, note=""):
-        self.box(230, 218, 200, 38, 10, "#40091221", BORDER)
-        for i, t in enumerate(titles):
-            x = 234 + i * 96
-            hot = self.control("tab:" + str(i), x, 221, 96, 32)
+    def card(self, x, ic, title, note="", y=136, h=450, w=468):
+        self.box(x, y + 3, w, h, 13, "#18000000")
+        self.box(x, y, w, h, 13, "#12ffffff", "#25ffffff")
+        self.icon(ic, x + 21, y + 20, 21, TEXT)
+        self.text(x + 53, y + 1, w - 122, 59, title, 17, TEXT, True)
+        if note:
+            self.text(x + w - 214, y, 192, 60, note, 13, SUB, False, RIGHT)
+        self.box(x + 20, y + 60, w - 40, 1, 0, BORDER)
+
+    def tabs(self, x, y, titles, selected):
+        width = 80 * len(titles)
+        self.box(x, y, width, 34, 8, "#44000000", BORDER)
+        for i, name in enumerate(titles):
+            left = x + 80 * i
+            k = f"tab:{i}"
+            hot = self.control(k, left, y, 80, 34)
             if selected == i or hot:
-                self.box(x, 222, 96, 30, 7, "#3284f3df" if selected == i else "#16ffffff")
-            self.text(x, 221, 96, 32, t, 14, MINT if selected == i else SUB, True, CENTER)
-        self.text(440, 217, 494, 40, note, 13, SUB, False, RIGHT)
+                self.box(left + 3, y + 3, 74, 28, 6, "#39ffffff" if selected == i else self.surface(k))
+            self.text(left, y, 80, 34, name, 13, TEXT if selected == i or hot else SUB, selected == i, CENTER)
 
-    def row(self, y, ico, name, desc, color=MINT, key=None, lock=False):
-        hot = key and self.control(key, 230, y, 704, 58)
-        self.box(230, y, 704, 58, 11, "#21e7f4ff" if hot else "#0fe9f6ff", BORDER)
-        self.box(246, y + 11, 36, 36, 10, "#16" + color[1:])
-        self.icon(ico, 254, y + 19, 20, color)
-        self.text(297, y + 6, 305, 23, name, 15, DIM if lock else TEXT, True)
-        self.text(297, y + 29, 420, 21, desc, 13, DIM if lock else SUB)
+    def toggle(self, x, y, k, ic, h=62, label=None):
+        locked = (
+            (k in HOST_ONLY_KEYS and self.guest())
+            or (k in MARKERS and not self.can_explore())
+            or (k in ("supply_share", "team_share") and not self.state.get("privateRoom"))
+        )
+        on = (self.prefs if k in PREFS else self.cfg)[k]
+        hot = self.control(k, x + 10, y, 448, h)
+        if hot:
+            self.box(x + 10, y + 2, 448, h - 4, 8, self.surface(k) if hot else "#00ffffff")
+        mid = y + h / 2
+        c = DIM if locked else TEXT
+        self.icon(ic, x + 23, mid - 10, 20, c if on else SUB)
+        self.text(x + 56, y, 217, h, label or NAMES[k], 15, c)
+        if locked:
+            self.icon("lock", x + 290, mid - 8, 16, DIM)
+            info = (
+                "仅房主"
+                if k in HOST_ONLY_KEYS
+                else "私人房间" if k in ("team_share", "supply_share") else "待入局"
+            )
+            self.text(x + 313, y, 72, h, info, 12, DIM)
+        elif self.hot(k):
+            self.cap(x + 326, mid - 12, 62, self.hot(k), on)
+        self.switch(k, x + 406, mid - 11, on, locked)
 
-    def toggle(self, y, k, ic, desc, color=MINT):
-        locked = (k in HOST_ONLY_KEYS and self.guest()) or (k in MARKERS and not self.can_explore())
-        self.row(y, ic, NAMES[k], desc, color, k, locked)
-        if k in HOST_ONLY_KEYS:
-            self.icon("lock" if locked else "room", 663, y + 22, 14, GOLD)
-            self.text(683, y, 69, 58, "仅房主", 12, GOLD)
-        if self.hot(k):
-            self.cap(774, y + 17, 66, self.hot(k))
-        value = self.prefs[k] if k in self.prefs else self.cfg[k]
-        self.switch(k, 870, y + 17, value, locked)
-
-    def slider(self, y, k, ic, desc, color=BLUE):
-        self.row(y, ic, NAMES[k], desc, color)
-        lo, hi, step = LIMITS[k]
+    def slider(self, x, y, k, ic, h=64):
+        lo, hi, _ = LIMITS[k]
         v = self.cfg[k]
-        rate = ((v or lo) - lo) / (hi - lo)
-        hot = self.control("slide:" + k, 600, y + 5, 232, 48)
-        self.box(615, y + 27, 202, 4, 2, "#42b3cbe4")
-        if rate > 0:
-            self.box(615, y + 27, 202 * rate, 4, 2, MINT)
-        x = 615 + 202 * rate
-        self.box(x - 10, y + 19, 20, 20, 10, "#455c73" if hot else "#283b51", "#8ba8c9db")
-        r = 7 if hot else 5
-        self.box(x - r, y + 29 - r, r * 2, r * 2, r, MINT)
-        label = ("默认" if not v else f"{v}°") if k.endswith("_fov") else f"{v:g}×"
-        if k == "explore_range":
-            label = f"{v:g} m"
-        hot = self.control("orig:" + k, 849, y + 13, 65, 32)
-        self.box(849, y + 13, 65, 32, 8, "#29ffffff" if hot else "#28091422", BORDER)
-        self.text(849, y + 13, 65, 32, label, 14, MINT if v != DEFAULT_CONFIG[k] else TEXT, True, CENTER)
+        frac = ((v or lo) - lo) / (hi - lo)
+        mid = y + h / 2
+        self.icon(ic, x + 23, mid - 10, 20, SUB)
+        self.text(x + 56, y, 129, h, NAMES[k], 15)
+        left, width = x + 199, 157
+        hot = self.control("slide:" + k, left - 10, mid - 20, width + 20, 40)
+        self.box(left, mid - 2, width, 4, 2, "#40ffffff")
+        if frac > 0:
+            self.box(left, mid - 2, width * frac, 4, 2, TEXT)
+        nx = left + width * frac
+        self.box(nx - 10, mid - 10, 20, 20, 10, "#414141", "#69999999")
+        r = 7 if hot else 5.5
+        self.box(nx - r, mid - r, 2 * r, 2 * r, r, TEXT)
+        label = f"{v:g}×"
+        if k.endswith("_range"):
+            label = f"{v:g} 米"
+        if k.endswith("_fov"):
+            label = f"{v:g}°" if v else "默认"
+        hot = self.control("orig:" + k, x + 378, mid - 16, 68, 32)
+        self.box(x + 378, mid - 16, 68, 32, 6, "#27ffffff" if hot else "#2e000000", BORDER)
+        self.text(x + 378, mid - 16, 68, 32, label, 14, TEXT if v != DEFAULT_CONFIG[k] else SUB, True, CENTER)
 
-    def section(self, y, title, note=""):
-        self.text(232, y, 240, 34, title, 16, TEXT, True)
-        self.text(470, y, 462, 34, note, 13, SUB, False, RIGHT)
+    def action(self, x, y, k, enabled=True, primary=False, label=None, ic=None):
+        self.button(
+            k,
+            x + 22,
+            y,
+            424,
+            44,
+            (label or NAMES[k]) + ("     " + self.hot(k) if self.hot(k) else ""),
+            primary,
+            enabled,
+            ic,
+        )
 
     def characters(self):
-        self.hero()
-        self.tabs(["老鼠", "厨师"], self.role)
-        self.button(
-            "revive",
-            818,
-            219,
-            116,
-            36,
-            "一键复活  " + self.hot("revive"),
-            False,
-            self.state.get("role") in ("RatController", "GhostController") and not self.pending,
-        )
-        if self.role == 0:
-            self.toggle(270, "rat_god", "god", "保持生命值，解除中毒和眩晕", MINT)
-            self.toggle(334, "rat_sprint", "bolt", "冲刺时保持体力充足", BLUE)
-            self.toggle(398, "rat_hunger", "food", "将饱食度维持在 100%", GOLD)
-            self.slider(462, "rat_speed", "speed", "移动与加速度  ·  " + self.hot("speed"), LILAC)
-            self.slider(526, "rat_jump", "jump", "调节起跳力度，飞行时建议使用默认值", MINT)
-            self.slider(590, "rat_interact", "reach", "调节可以操作物品的距离", BLUE)
+        self.card(24, "heart", "角色状态")
+        self.tabs(310, 149, ("老鼠", "厨师"), self.role)
+        self.card(508, "speed", "移动与交互")
+        if not self.role:
+            toggles = (("rat_god", "god"), ("rat_sprint", "bolt"), ("rat_hunger", "food"), ("carry", "cube"))
+            sliders = (
+                ("rat_speed", "speed"),
+                ("rat_jump", "jump"),
+                ("air_control", "wind"),
+                ("rat_interact", "reach"),
+            )
+            self.action(
+                24,
+                519,
+                "revive",
+                self.state.get("role") in ("RatController", "GhostController") and not self.pending,
+                ic="heart",
+            )
         else:
-            self.slider(270, "chef_speed", "speed", "行走和蹲伏加速度  ·  " + self.hot("speed"), LILAC)
-            self.slider(334, "chef_grab", "reach", "调节抓取和操作机关的距离")
-            self.slider(398, "chef_fov", "eye", "调整厨师视野范围", MINT)
-            self.toggle(462, "sync_speed", "link", "开启后，修改任一角色的移速会同步到另一角色", BLUE)
-            self.toggle(526, "flight", "fly", "空格上升，Ctrl 下降，松开悬停", LILAC)
-            self.toggle(590, "follow", "person", "操控角色变化时切换到对应页面", GOLD)
+            toggles = (("flight", "fly"), ("steady", "camera"), ("sync_speed", "link"), ("follow", "person"))
+            sliders = (
+                ("chef_speed", "speed"),
+                ("chef_grab", "reach"),
+                ("chef_fov", "eye"),
+                ("sensitivity", "target"),
+            )
+            self.button("camera_page", 46, 519, 424, 44, "镜头调节", ic="camera")
+        for i, (key, ic) in enumerate(toggles):
+            self.toggle(24, 204 + 74 * i, key, ic, 74)
+        for i, (key, ic) in enumerate(sliders):
+            self.slider(508, 204 + 74 * i, key, ic, 74)
+        self.button("speed", 530, 519, 206, 44, "切换移速  " + self.hot("speed"), True)
+        self.button("normal", 748, 519, 206, 44, "还原移动  " + self.hot("normal"))
 
     def flight_page(self):
-        self.hero()
-        self.section(
-            219,
+        self.card(
+            24,
+            "fly",
             "飞行控制",
-            (
-                "飞行中"
-                if self.state.get("flying")
-                else ("等待可用角色" if self.cfg["flight"] else "老鼠和厨师可用")
-            ),
+            "飞行中" if self.state.get("flying") else "等待角色" if self.cfg["flight"] else "已关闭",
         )
-        self.toggle(266, "flight", "fly", "启用后松开升降键即可悬停，关闭后恢复重力")
-        self.slider(330, "fly_rate", "speed", "低速适合室内，高速适合开阔区域", BLUE)
-        self.toggle(394, "fly_smooth", "spark", "起步缓加速，松开后快速刹停", LILAC)
-        self.toggle(458, "fly_boost", "bolt", "按住 Shift 临时加速至 1.8 倍", GOLD)
-        self.section(532, "操作指南")
-        for i, (key, desc) in enumerate([("Space", "上升"), ("Ctrl", "下降"), ("Shift", "加速")]):
-            x = 230 + i * 237
-            self.box(x, 575, 229, 68, 11, "#0fe9f6ff", BORDER)
-            self.cap(x + 26, 597, 80, key, True)
-            self.text(x + 126, 575, 90, 68, desc, 15, TEXT, True)
+        self.toggle(24, 207, "flight", "fly", 69)
+        self.slider(24, 276, "fly_rate", "speed", 69)
+        self.toggle(24, 345, "fly_smooth", "wind", 69)
+        self.toggle(24, 414, "fly_boost", "bolt", 69)
+        self.action(24, 519, "normal", ic="reset")
+        self.card(508, "key", "飞行按键", "松开升降键悬停")
+        for i, (label, keys) in enumerate(
+            (
+                ("水平移动", ("W", "A", "S", "D")),
+                ("上升", ("Space",)),
+                ("下降", ("Ctrl",)),
+                ("临时加速  1.8×", ("Shift",)),
+            )
+        ):
+            y = 209 + i * 91
+            c = DIM if i == 3 and not self.cfg["fly_boost"] else TEXT
+            self.text(533, y, 205, 78, label, 15, c)
+            w = 39 if i == 0 else 88
+            for j, key in enumerate(keys):
+                x = 953 - (w + 7) * (len(keys) - j) + 7
+                self.box(x, y + 21, w, 36, 7, "#28000000", "#52ffffff")
+                self.box(x + 1, y + 20, w - 2, 34, 6, "#14ffffff")
+                self.text(x, y + 18, w, 36, key, 15, c, True, CENTER)
+            if i < 3:
+                self.box(532, y + 84, 422, 1, 0, BORDER)
 
     def camera(self):
-        self.hero()
-        self.section(220, "视野角度", "仅对相应视角生效")
-        self.slider(266, "rat_fov", "eye", "冲刺时额外增加 10°，上限为 120°", MINT)
-        self.slider(330, "third_fov", "camera", "调整第三人称视野范围", LILAC)
-        self.slider(394, "chef_fov", "chef", "调整厨师视野范围", GOLD)
-        self.slider(458, "free_fov", "fly", "用于测试模式的自由镜头", BLUE)
-        self.toggle(522, "steady", "monitor", "减少老鼠移动、跳跃和落地时的镜头晃动", MINT)
-        self.toggle(586, "test_mode", "spark", "开启后可切换自由镜头", LILAC)
-        self.button(
-            "free_cam",
-            542,
-            598,
-            180,
-            34,
-            "切换镜头  " + self.hot("free_cam"),
-            False,
-            bool(self.state and self.cfg["test_mode"]),
+        self.card(24, "eye", "视野角度")
+        for i, (k, ic) in enumerate(
+            (
+                ("rat_fov", "person"),
+                ("third_fov", "camera"),
+                ("chef_fov", "chef"),
+                ("free_fov", "eye"),
+                ("follow_dist", "reach"),
+            )
+        ):
+            self.slider(24, 204 + i * 73, k, ic, 73)
+        self.card(508, "camera", "镜头控制")
+        self.slider(508, 204, "sensitivity", "target", 72)
+        self.slider(508, 276, "free_speed", "speed", 72)
+        self.toggle(508, 348, "steady", "wind", 72)
+        self.toggle(508, 420, "test_mode", "spark", 72)
+        self.action(
+            508, 519, "free_cam", self.cfg["test_mode"] and self.state and not self.pending, True, ic="camera"
         )
 
     def room(self):
-        self.hero()
         s = self.state
-        self.section(
-            215,
-            "房间选项",
-            f"玩家  {s.get('players','—')}     老鼠  {s.get('rats','—')}     厨师  {s.get('chefs','—')}",
+        self.card(24, "players", "房间状态", "私人房间" if s.get("privateRoom") else s.get("stateName", ""))
+        for i, (k, label) in enumerate((("players", "玩家"), ("rats", "老鼠"), ("chefs", "厨师"))):
+            x = 46 + 145 * i
+            self.box(x, 219, 134, 105, 9, "#26000000", BORDER)
+            self.text(x, 225, 134, 56, s.get(k, "—"), 26, TEXT, True, CENTER)
+            self.text(x, 275, 134, 33, label, 14, SUB, False, CENTER)
+        self.toggle(24, 345, "test_mode", "spark", 75)
+        self.toggle(24, 420, "cage_instant", "clock", 75)
+        self.text(
+            47,
+            512,
+            415,
+            45,
+            "成员测试模式仅使用本地镜头" if self.guest() else "测试模式会影响死亡和饥饿判定",
+            13,
+            SUB,
         )
-        self.toggle(
-            256,
-            "test_mode",
-            "spark",
-            "客人仅使用本地镜头" if self.guest() else "解锁自由视角与角色切换，会影响死亡和饥饿判定",
-            LILAC,
+        self.card(508, "flag", "对局结算", "仅房主")
+        for i, (k, ic) in enumerate((("goals", "check"), ("rats", "person"), ("chef", "chef"))):
+            self.action(508, 235 + i * 82, k, self.can_end() and not self.pending, ic=ic)
+        self.text(
+            530,
+            487,
+            424,
+            47,
+            (
+                "派对模式完成任务将直接判定老鼠胜利"
+                if s.get("mode") == 2
+                else "操作将影响整个房间，执行前需要确认"
+            ),
+            13,
+            SUB,
+            False,
+            CENTER,
         )
-        self.toggle(320, "cage_instant", "clock", "将开笼互动时间缩短到 0.05 秒", GOLD)
-        enable = bool(self.can_end() and not self.pending)
-        self.section(394, "对局结算", "仅房主可在对局中操作")
-        for i, (key, ic, desc, col) in enumerate(
-            [
-                (
-                    "goals",
-                    "check",
-                    "派对模式直接判定老鼠胜利" if s.get("mode") == 2 else "清零剩余评分，交给游戏判定胜负",
-                    MINT,
-                ),
-                ("rats", "flag", "以老鼠完成目标的结果结束本局", BLUE),
-                ("chef", "chef", "以老鼠被捕的结果结束本局", GOLD),
-            ]
-        ):
-            y = 438 + i * 69
-            self.row(y, ic, NAMES[key], desc, col, lock=not enable)
-            self.button(key, 800, y + 12, 114, 34, "执行" if enable else "暂不可用", False, enable)
 
     def profiles(self):
-        self.hero()
-        self.section(225, "本地方案", "保存功能开关、倍率和视野设置")
-        for n in range(1, 4):
-            y = 275 + (n - 1) * 122
-            data = self.slots.get(str(n))
-            self.box(230, y, 704, 110, 14, "#11ffffff", BORDER)
-            self.icon("layers", 254, y + 41, 26, [MINT, BLUE, LILAC][n - 1])
-            self.text(300, y + 22, 248, 30, "方案  0" + str(n), 17, TEXT, True)
-            msg = "空方案  ·  可保存当前配置"
-            if data is not None:
-                changes = [NAMES[k] for k in data if data[k] != DEFAULT_CONFIG[k]]
-                msg = "、".join(changes) or "默认配置"
-            self.text(300, y + 55, 335, 28, msg, 13, SUB)
-            self.button("save:" + str(n), 670, y + 35, 119, 39, "覆盖保存" if data else "保存当前")
-            self.button("load:" + str(n), 801, y + 35, 110, 39, "载入", True, data is not None)
+        for i in range(3):
+            n = str(i + 1)
+            x = 24 + 322 * i
+            data = self.slots.get(n)
+            self.card(x, "layers", "方案 0" + n, w=308)
+            if data:
+                for j, (k, label) in enumerate(
+                    (
+                        ("rat_speed", "老鼠移速"),
+                        ("chef_speed", "厨师移速"),
+                        ("rat_jump", "跳跃力度"),
+                        ("fly_rate", "升降速度"),
+                        ("explore_range", "探索半径"),
+                    )
+                ):
+                    self.text(x + 23, 216 + 50 * j, 131, 44, label, 14, SUB)
+                    self.text(
+                        x + 131,
+                        216 + 50 * j,
+                        152,
+                        44,
+                        f"{data[k]:g}" + (" 米" if k == "explore_range" else "×"),
+                        15,
+                        TEXT,
+                        True,
+                        RIGHT,
+                    )
+            else:
+                self.icon("layers", x + 134, 298, 40, DIM)
+                self.text(x, 351, 308, 30, "空方案", 14, SUB, False, CENTER)
+            self.button("save:" + n, x + 20, 518, 128, 45, "覆盖保存" if data else "保存当前", ic="save")
+            self.button("load:" + n, x + 160, 518, 128, 45, "载入", True, bool(data))
 
     def task_cards(self):
         tasks = self.state.get("tasks") or {}
-        ids = tasks.get("ids", [])
-        for index, color in enumerate((MINT, LILAC)):
-            x = 230 + index * 356
-            self.box(x, 76, 348, 126, 15, "#88102638", BORDER)
-            self.box(x + 16, 91, 64, 23, 7, "#18" + color[1:])
-            self.text(x + 16, 91, 64, 23, f"任务  0{index+1}", 12, color, True, CENTER)
-            if index >= len(ids) or ids[index] not in range(len(GOAL_INFO)):
-                self.text(x + 18, 125, 300, 35, "等待任务同步" if not tasks else "暂无进行中的任务", 16, SUB)
-                continue
-            goal = ids[index]
-            location, title, hint = GOAL_INFO[goal]
-            self.text(x + 87, 90, 240, 25, location, 13, SUB, False, RIGHT)
-            self.text(x + 18, 120, 312, 32, title, 19, TEXT, True)
-            if goal == 2:
-                self.icon("key", x + 18, 164, 17, color)
-                self.text(x + 43, 156, 70, 32, "本局密码", 14, SUB)
+        ids = tasks.get("ids") or []
+        hints = tasks.get("hints") or []
+        for idx in range(2):
+            y = 217 + idx * 179
+            self.box(530, y, 424, 166, 10, "#2a000000", BORDER)
+            self.text(549, y + 11, 111, 30, f"任务  0{idx+1}", 13, SUB, True)
+            if not self.cfg["show_goals"] or idx >= len(ids) or ids[idx] not in range(len(GOAL_INFO)):
                 self.text(
-                    x + 121,
-                    155,
-                    192,
-                    32,
-                    "  ".join(tasks["code"]) if tasks.get("code") else "等待同步",
-                    19,
-                    color,
-                    True,
+                    549,
+                    y + 59,
+                    383,
+                    40,
+                    (
+                        "未开启任务详情"
+                        if not self.cfg["show_goals"]
+                        else "等待任务同步" if not tasks else "暂无任务"
+                    ),
+                    16,
+                    SUB,
                 )
-            else:
-                self.text(x + 18, 157, 315, 30, hint, 13, SUB)
+                continue
+            goal = ids[idx]
+            location, title, hint = GOAL_INFO[goal]
+            self.text(661, y + 11, 274, 30, location, 13, SUB, False, RIGHT)
+            self.text(549, y + 46, 386, 43, title, 20, TEXT, True)
+            live = hints[idx] if idx < len(hints) else ""
+            if goal == 2 and tasks.get("code"):
+                live = "保险箱密码     " + "  ".join(tasks["code"])
+            self.icon(
+                "unlock" if goal == 2 else "bolt" if goal == 1 else "key" if live else "flag",
+                549,
+                y + 113,
+                19,
+                TEXT if live else DIM,
+            )
+            self.text(
+                579,
+                y + 100,
+                356,
+                44,
+                live or hint or "等待同步",
+                16 if live else 14,
+                TEXT if live else SUB,
+                bool(live),
+            )
 
     def explore(self):
-        if self.cfg["show_goals"] and self.can_explore():
-            self.task_cards()
-        else:
-            self.hero()
         local = self.guest() and not self.cfg["team_share"]
-        self.toggle(
-            212,
-            "team_share",
-            "link",
+        self.card(24, "eye", "探索", "成员本地" if local else "房间协作" if self.cfg["team_share"] else "")
+        for i, (k, ic) in enumerate(
             (
-                "独立使用请关闭，双方开启后可由房主代为执行"
-                if self.guest()
-                else "允许私人房成员请求填盘与远距吸取，仅限本局"
-            ),
-            BLUE,
-        )
-        ready = bool(
+                ("show_players", "players"),
+                ("show_food", "food"),
+                ("show_goals", "flag"),
+                ("team_share", "link"),
+            )
+        ):
+            self.toggle(24, 203 + 59 * i, k, ic, 59)
+        self.slider(24, 439, "explore_range", "radar", 63)
+        ready = (
             self.can_explore()
             and not self.pending
             and self.state.get("role") == "RatController"
             and self.state.get("ratState", 0) == 0
         )
-        for y, k, icon, desc, c, label in (
-            (
-                275,
-                "sudoku",
-                "key",
-                (
-                    "对准可填格自动填写，再按停止。未对准时看答案"
-                    if local
-                    else "填写最近的未完成棋盘，保留锁定数字"
-                ),
-                LILAC,
-                "自动填" if local else "求解",
-            ),
-            (
-                338,
-                "pull_food",
-                "food",
-                "第一人称瞄准无毒食物，按下后等待拾取确认" if local else "吸到空手中，协作时采用房主的半径",
-                GOLD,
-                "拾取" if local else "吸取",
-            ),
-        ):
-            self.row(
-                y,
-                icon,
-                ("数独自动填写" if k == "sudoku" else "远距瞄准拾取") if local else NAMES[k],
-                desc,
-                c,
-                lock=not ready,
-            )
-            if self.hot(k):
-                self.cap(727, y + 17, 66, self.hot(k))
-            job = self.state.get("exploreJob")
-            if job:
-                if job == (1 if k == "sudoku" else 2):
-                    label = "停止"
-                else:
-                    self.button(k, 806, y + 12, 108, 34, "请稍候", True, False)
-                    continue
-            if k == "sudoku" and self.answer.isVisible():
-                label = "收起"
+        job = self.state.get("exploreJob")
+        for i, (k, short) in enumerate((("sudoku", "自动填盘"), ("pull_food", "瞄准拾取"))):
+            label = short if local else NAMES[k]
+            if job == i + 1:
+                label = "停止填写" if i == 0 else "停止拾取"
+            if i == 0 and self.answer.isVisible():
+                label = "收起答案"
             self.button(
                 k,
-                806,
-                y + 12,
-                108,
-                34,
-                label if ready else ("处理中" if self.pending == k else "暂不可用"),
-                True,
-                ready,
+                46 + 218 * i,
+                519,
+                206,
+                44,
+                label + "   " + self.hot(k),
+                i == 0,
+                ready and (not job or job == i + 1),
             )
-        self.toggle(401, "show_players", "person", "青色 RAT 代表老鼠，红色 CHEF 代表厨师", MINT)
-        self.toggle(464, "show_food", "food", "黄色 FOOD 为食物，红色 TOXIC 表示有毒", GOLD)
-        self.toggle(527, "show_goals", "flag", "显示任务位置与提示，保险箱任务额外显示密码", LILAC)
-        self.slider(
-            590,
-            "explore_range",
-            "reach",
-            "标记与独立拾取距离  ·  5 到 100 米" if self.guest() else "标记与吸取范围  ·  5 到 100 米",
-            BLUE,
-        )
+        self.card(508, "flag", "本局任务")
+        self.task_cards()
+
+    def tool_available(self, cmd):
+        if not self.can_explore() or self.pending or self.state.get("exploreJob"):
+            return False
+        role = self.state.get("role")
+        if role not in ("RatController", "ChefController") or (
+            role == "RatController" and self.state.get("ratState", 0) != 0
+        ):
+            return False
+        if cmd in (38, 44):
+            return role == "RatController"
+        if cmd in (31, 32):
+            return bool(self.state.get("points", 0) & (1 if cmd == 31 else 2))
+        if cmd in (42, 43):
+            return self.can_end()
+        if cmd in (40, 41) or 60 <= cmd <= 69:
+            return self.can_end() or self.cfg["supply_share"] or (cmd == 40 and role == "ChefController")
+        return True
+
+    def run_tool(self, cmd, confirmed=False):
+        if not self.tool_available(cmd):
+            message = "请在单人或私人对局中操作可用角色"
+            if self.pending or self.state.get("exploreJob"):
+                message = "请先完成当前操作"
+            elif self.can_explore():
+                if cmd == 31:
+                    message = "请先记录位置"
+                elif cmd == 32:
+                    message = "还没有可返回的位置"
+                elif cmd in (38, 44):
+                    message = "请切换到清醒的老鼠"
+                elif self.guest() and (cmd in (40, 41) or 60 <= cmd <= 69):
+                    message = "请双方开启物品协作"
+            self.toast(message)
+            return
+        if cmd in (42, 43) and not confirmed:
+            self.modal = "batch:" + str(cmd)
+        elif self.worker:
+            self.pending = "workshop"
+            self.worker.post("workshop", cmd)
+        self.update()
+
+    def tool(self, x, y, cmd, label, ic, primary=False):
+        self.action(x, y, f"tool:{cmd}", self.tool_available(cmd), primary, label, ic)
+
+    def workshop(self):
+        self.card(24, "tool", "工具")
+        self.tabs(230, 149, ("传送", "物品", "食物"), self.pane)
+        if self.pane == 0:
+            self.tool(24, 225, 30, "更新标记" if self.state.get("points", 0) & 1 else "记录位置", "pin", True)
+            self.tool(24, 294, 31, "前往标记", "flag")
+            self.tool(24, 363, 32, "返回上次", "reset")
+            self.tool(24, 432, 33, "准星传送", "target")
+            self.slider(24, 505, "explore_range", "radar")
+            self.card(508, "arrow", "快速前往")
+            goals = (self.state.get("tasks") or {}).get("ids") or []
+            for i, (cmd, ic, title) in enumerate(
+                (
+                    (34, "food", "无毒食物"),
+                    (35, "lock", "笼子附近"),
+                    (39, "room", "出生点"),
+                    (36, "flag", "任务一"),
+                    (37, "flag", "任务二"),
+                )
+            ):
+                if cmd in (36, 37) and len(goals) > cmd - 36 and goals[cmd - 36] in range(len(GOAL_INFO)):
+                    title += "    " + GOAL_INFO[goals[cmd - 36]][1]
+                self.tool(508, 226 + 72 * i, cmd, title, ic)
+        elif self.pane == 1:
+            slot = self.item_slot
+            for i, (ic, label) in enumerate(zip(ITEM_ICONS, ITEMS)):
+                x, y = 46 + 218 * (i % 2), 215 + 71 * (i // 2)
+                k = f"item:{i}"
+                hot = self.control(k, x, y, 206, 58)
+                selected = i == slot
+                self.box(
+                    x,
+                    y,
+                    206,
+                    58,
+                    8,
+                    "#26ffffff" if selected else self.surface(k),
+                    "#9affffff" if selected else BORDER,
+                )
+                self.icon(ic, x + 15, y + 18, 22, TEXT if selected or hot else SUB)
+                self.text(x + 51, y, 113, 58, label, 14, TEXT, selected)
+                if selected:
+                    self.icon("check", x + 170, y + 19, 19, TEXT)
+            self.card(508, "cube", "物品操作")
+            self.icon(ITEM_ICONS[slot], 546, 239, 40, TEXT)
+            self.text(606, 223, 321, 69, ITEMS[slot], 20, TEXT, True)
+            self.tool(508, 306, 60 + slot, "生成一个", "cube", True)
+            self.tool(508, 366, 70 + slot, "前往最近物品", "arrow")
+            self.toggle(508, 425, "supply_share", "link", 74)
+            self.text(532, 514, 420, 44, "成员生成物品需要双方开启协作", 13, SUB)
+        else:
+            self.tool(24, 224, 40, "最近食物下毒", "bottle")
+            self.tool(24, 289, 41, "最近食物消毒", "spark")
+            self.toggle(24, 348, "supply_share", "link")
+            self.slider(24, 413, "explore_range", "radar")
+            for i, cmd in enumerate((42, 43)):
+                self.button(
+                    f"tool:{cmd}",
+                    46 + 218 * i,
+                    519,
+                    206,
+                    44,
+                    ("范围下毒", "范围消毒")[i],
+                    False,
+                    self.tool_available(cmd),
+                )
+            self.card(508, "heart", "自身急救", "仅老鼠")
+            self.tool(508, 225, 38, "自身解毒", "spark", True)
+            self.tool(508, 290, 44, "恢复状态", "heart")
+            self.box(530, 373, 424, 1, 0, BORDER)
+            self.text(531, 388, 421, 51, "房间权限", 15, TEXT, True)
+            for i, line in enumerate(
+                ("厨师可对附近食物下毒", "成员处理单份食物需要双方开启协作", "范围操作仅房主可用")
+            ):
+                self.text(531, 444 + 35 * i, 422, 31, line, 13, SUB)
 
     def settings(self):
-        self.tabs_at_top()
+        self.tabs(24, 133, ("常规", "快捷键"), self.pane)
         if self.pane == 0:
-            self.section(149, "窗口与控制")
-            self.toggle(194, "pin", "pin", "让面板始终显示在游戏上方")
-            self.toggle(258, "glass", "layers", "通过桌面合成显示模糊背景，关闭后使用实色", BLUE)
-            self.toggle(322, "notify", "monitor", "面板隐藏时，显示短暂的操作反馈", LILAC)
-            self.toggle(386, "follow", "person", "老鼠与厨师切换时自动跟随", GOLD)
-            self.toggle(450, "sync_speed", "link", "同步修改老鼠和厨师的移动速度倍率", BLUE)
-            self.toggle(514, "key_on", "key", "关闭后仍可使用 Home 显示或隐藏面板", MINT)
-            self.text(
-                233,
-                593,
-                660,
-                34,
-                "Rat Game Trainer   /   v"
-                + VERSION
-                + "     ·     "
-                + ("Acrylic" if self.glass else "深色背景"),
-                13,
-                DIM,
-            )
+            self.card(24, "monitor", "窗口与提示", y=186, h=400)
+            self.card(508, "settings", "操作偏好", y=186, h=400)
+            for i, (k, ic) in enumerate(
+                (
+                    ("glass", "layers"),
+                    ("notify", "spark"),
+                    ("follow", "person"),
+                    ("key_on", "key"),
+                    ("sync_speed", "link"),
+                )
+            ):
+                self.toggle(24 if i < 3 else 508, 260 + 95 * (i % 3), k, ic, 95)
+            self.button("edit_keys", 530, 498, 424, 54, "编辑快捷键", ic="key")
         else:
-            self.section(133, "功能快捷键", "单击按键后按字母或数字，重复按键自动交换")
-            self.row(176, "key", "显示 / 隐藏面板", "全局快捷键，按 Esc 也可隐藏面板", MINT)
-            self.cap(819, 193, 87, "Home", True)
+            self.button("defaults", 814, 132, 162, 36, "还原默认按键", ic="reset")
             for i, k in enumerate(self.keys):
-                x, y = 230 + (i % 3) * 237, 248 + (i // 3) * 69
-                self.box(x, y, 230, 58, 10, "#11ffffff", BORDER)
-                self.text(x + 14, y, 122, 58, NAMES[k], 14, TEXT, True)
-                self.button("bind:" + k, x + 137, y + 12, 81, 34, "Alt + " + self.keys[k])
-            self.button("defaults", 796, 612, 138, 36, "还原默认按键")
+                x, y = 24 + 241 * (i // 6), 188 + 67 * (i % 6)
+                ck = "bind:" + k
+                hot = self.control(ck, x, y, 229, 59)
+                self.box(x, y, 229, 59, 8, self.surface(ck), BORDER)
+                self.text(x + 14, y, 134, 59, NAMES[k], 14)
+                self.cap(x + 151, y + 17, 65, "Alt + " + self.keys[k], hot)
 
-    def tabs_at_top(self):
-        for i, t in enumerate(["常规", "快捷键"]):
-            self.button("tab:" + str(i), 230 + 110 * i, 82, 103, 38, t, i == self.pane)
+    def dot(self, kind, x, y):
+        if kind in (3, 6):
+            self.box(x - 5, y - 1, 10, 2, 1, TEXT)
+            self.box(x - 1, y - 5, 2, 10, 1, TEXT)
+        elif kind == 2:
+            self.box(x - 5, y - 5, 10, 10, 1, TEXT)
+            self.box(x - 2, y - 2, 4, 4, 0, "#1b1b1b")
+        elif kind == 4:
+            self.box(x - 2, y - 6, 4, 12, 1, TEXT)
+        elif kind == 1:
+            self.box(x - 3, y - 3, 7, 7, 1, TEXT)
+        else:
+            self.box(x - 2, y - 2, 4, 4, 2, SUB)
+
+    def scout(self):
+        self.card(24, "radar", "雷达与预警")
+        for i, (k, ic) in enumerate(
+            (("radar", "radar"), ("traps", "trap"), ("alert", "alert"), ("reticle", "target"))
+        ):
+            self.toggle(24, 201 + 62 * i, k, ic)
+        self.slider(24, 449, "alert_range", "alert", 62)
+        self.slider(24, 511, "explore_range", "radar", 62)
+        data = self.state.get("scout") or {}
+        enabled = self.cfg["radar"] and self.can_explore()
+        self.card(
+            508, "target", "附近目标", f"半径  {self.cfg['explore_range']:g} 米" if enabled else "雷达已关闭"
+        )
+        cx, cy, r = 742, 362, 133
+        self.box(cx - r, cy - r, 2 * r, 2 * r, r, "#50000000", "#5affffff")
+        for size in (44, 89):
+            self.box(cx - size, cy - size, 2 * size, 2 * size, size, "#00ffffff", "#29ffffff")
+        self.box(cx - r, cy, 2 * r, 1, 0, BORDER)
+        self.box(cx, cy - r, 1, 2 * r, 0, BORDER)
+        self.p.setPen(Qt.NoPen)
+        self.p.setBrush(QColor("#10ffffff"))
+        self.p.drawPie(QRectF(cx - r, cy - r, 2 * r, 2 * r), 52 * 16, 76 * 16)
+        self.text(cx - 40, 198, 80, 31, "前", 12, SUB, True, CENTER)
+        if enabled:
+            for kind, x, y in data.get("dots", []):
+                self.dot(kind, cx + x * 1.26, cy + y * 1.26)
+        self.icon("heading", cx - 11, cy - 11, 22, TEXT)
+        for i, label in enumerate(("老鼠", "厨师", "危险", "任务", "食物")):
+            self.dot(i + 1, 551 + i * 85, 522)
+            self.text(566 + i * 85, 506, 58, 32, label, 13, SUB)
+        if self.cfg["alert"] and data.get("alert"):
+            self.text(530, 541, 424, 30, data["alert"], 14, TEXT, True, CENTER)
 
     def dialog(self):
         self.controls.clear()
-        self.box(0, 0, W, H, 16, "#a3080f1d")
-        self.box(245, 244, 472, 214, 18, "#202e44", "#546988aa")
+        self.box(0, 0, W, H, 16, "#a30f0f0f")
+        self.box(264, 223, 472, 214, 13, "#2e2e2e", "#54858585")
         if self.capture:
             title = "设置快捷键  ·  " + NAMES[self.capture]
             note = "按任意字母或数字，与 Alt 组合使用。按 Esc 取消。"
+        elif self.modal.startswith("batch:"):
+            title = "批量" + ("下毒" if self.modal == "batch:42" else "消毒") + "？"
+            note = f"将处理周围 {self.cfg['explore_range']} 米内的空闲食物，影响整个房间。"
+        elif self.modal == "supply_share":
+            title = "开启物品协作？"
+            note = "双方开启后可请求生成物品、对单份食物下毒或消毒。"
         elif self.modal == "team_share":
             title = "开启本局房间协作？"
             note = (
@@ -1363,11 +1661,11 @@ class Panel(QWidget):
         else:
             title = "确认执行「" + NAMES[self.modal] + "」？"
             note = "操作会影响整个房间，本局结束后无法撤销。"
-        self.text(274, 269, 418, 38, title, 20, TEXT, True)
-        self.text(274, 319, 420, 35, note, 14, SUB)
-        self.button("cancel", 573 if self.capture else 448, 388, 112, 40, "取消")
+        self.text(293, 248, 418, 38, title, 20, TEXT, True)
+        self.text(293, 298, 420, 35, note, 14, SUB)
+        self.button("cancel", 592 if self.capture else 467, 367, 112, 40, "取消")
         if not self.capture:
-            self.button("confirm", 573, 388, 112, 40, "确认", True)
+            self.button("confirm", 592, 367, 112, 40, "确认", True)
 
     def paintEvent(self, event):
         self.p = QPainter(self)
@@ -1380,6 +1678,10 @@ class Panel(QWidget):
             self.controls = {}
             self.backdrop()
             self.shell()
+            p.save()
+            phase = min(1, (time.monotonic() - self.page_time) / 0.18)
+            p.setOpacity(1 - 0.42 * (1 - phase) ** 3)
+            p.translate(0, 8 * (1 - phase) ** 3)
             [
                 self.characters,
                 self.flight_page,
@@ -1388,14 +1690,27 @@ class Panel(QWidget):
                 self.profiles,
                 self.settings,
                 self.explore,
+                self.workshop,
+                self.scout,
             ][self.page]()
-            if self.modal or self.capture:
+            p.restore()
+            key = self.modal or self.capture
+            if key != self.dialog_key:
+                self.dialog_key = key
+                self.dialog_start = time.monotonic()
+                self.animate()
+            if key:
+                p.save()
+                t = min(1, (time.monotonic() - self.dialog_start) / 0.15)
+                p.setOpacity(1 - (1 - t) ** 3)
+                p.translate(0, 10 * (1 - t) ** 3)
                 self.dialog()
+                p.restore()
             if self.focus_id in self.controls:
-                p.setPen(QPen(QColor(MINT), 1.5))
+                p.setPen(QPen(QColor(ACCENT), 1.5))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(self.controls[self.focus_id].adjusted(1, 1, -1, -1), 8, 8)
-            self.box(0.75, 0.75, W - 1.5, H - 1.5, 16, "#00000000", "#4eb2cbe8")
+            self.box(0.75, 0.75, W - 1.5, H - 1.5, 16, "#00000000", "#4ec9c9c9")
         finally:
             p.end()
 

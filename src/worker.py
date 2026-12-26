@@ -22,7 +22,7 @@ import frida
 import psutil
 
 APP_NAME = "Rat Game 修改器"
-VERSION = "2.3.0"
+VERSION = "2.5.0"
 GAME_PROCESS_NAME = "rat game.exe"
 
 DEFAULT_CONFIG = {
@@ -49,11 +49,32 @@ DEFAULT_CONFIG = {
     "show_players": False,
     "show_food": False,
     "team_share": False,
+    "supply_share": False,
     "show_goals": False,
     "explore_range": 30,
+    "radar": False,
+    "traps": False,
+    "alert": False,
+    "alert_range": 8,
+    "reticle": False,
+    "carry": False,
+    "sensitivity": 1.0,
+    "follow_dist": 1.0,
+    "free_speed": 1.0,
+    "air_control": 1.0,
 }
 
-MARKERS = ("show_players", "show_food", "show_goals", "team_share")
+MARKERS = (
+    "radar",
+    "traps",
+    "alert",
+    "reticle",
+    "show_players",
+    "show_food",
+    "show_goals",
+    "team_share",
+    "supply_share",
+)
 HOST_ONLY_KEYS = ("rat_hunger", "cage_instant")
 
 
@@ -210,9 +231,9 @@ class FridaWorker(threading.Thread):
         try:
             session = frida.attach(pid)
             try:
-                dll = resource_path("RatExplore23.dll")
+                dll = resource_path("RatExplore25.dll")
             except FileNotFoundError:
-                dll = os.path.join(app_dir(), "RatExplore23.dll")
+                dll = os.path.join(app_dir(), "RatExplore25.dll")
             script = session.create_script(
                 self.agent_js.replace('"__RAT_EXPLORE_PATH__"', json.dumps(dll.replace("\\", "/")))
             )
@@ -304,6 +325,8 @@ class FridaWorker(threading.Thread):
                     self.stop_flag = True
                 elif kind == "end_game":
                     self._call("end_game", (int(args[0]),), {"action": "end_game", "result": int(args[0])})
+                elif kind == "workshop":
+                    self._call("explore", (int(args[0]), self.get_config()), {"action": kind})
                 elif kind in ("sudoku", "pull_food"):
                     self._call("explore", (1 if kind == "sudoku" else 2, self.get_config()), {"action": kind})
                 elif kind == "free_cam":

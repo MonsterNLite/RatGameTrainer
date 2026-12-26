@@ -6,7 +6,7 @@ using Unity.Netcode;
 using Unity.Collections;
 
 namespace RatTrainer {
-    public sealed class Explore : MonoBehaviour {
+    public sealed partial class Explore : MonoBehaviour {
         const int Players = 1, Food = 2, Goals = 4;
         static Explore active;
         static volatile int options;
@@ -23,7 +23,7 @@ namespace RatTrainer {
 
         void OnDestroy() {
             Unlisten();
-            if (ReferenceEquals(active, this)) { Finish(-12); active = null; details = 0; if (fault == 0) fault = -12; }
+            if (ReferenceEquals(active, this)) { Finish(-12); active = null; report="{}"; details = waypoints = 0; if (fault == 0) fault = -12; }
         }
         static bool Allowed(GameManager gm) {
             if (gm == null || gm.CurrentGameState.Value != GameState.InGame) return false;
@@ -34,9 +34,11 @@ namespace RatTrainer {
 
         // Called from the worker. No Unity objects are accessed on this thread.
         public static int Pulse(int flags) {
+            if (flags == -4) return Fresh() ? waypoints : 0;
             if (flags == -1) return reply;
             if (flags == -2) return result;
             if (flags == -3) return (options & Goals)!=0 && Fresh() ? details : 0;
+            if ((flags & Navigation)==0) waypoints=0;
             heartbeat = Environment.TickCount;
             options = flags;
             return fault;
@@ -56,6 +58,7 @@ namespace RatTrainer {
             if (command == 0) {
                 fault = 0;
                 if (active == null) {
+                    report="{}";
                     var go = new GameObject("RatTrainer.LocalMarkers");
                     active = go.AddComponent<Explore>();
                     if (active == null) { Destroy(go); return -10; }
@@ -64,9 +67,11 @@ namespace RatTrainer {
                 return 0;
             }
             if (result >= 300 && active != null) {
+                if (command >= 30) return -34;
                 active.Finish(-16);
                 return 206;
             }
+            if (command >= 30) return Workshop(gm,local,command);
             var rat = local as RatController;
             if (rat == null || rat.IsStunnedOrDead()) return -2;
             if (!gm.IsServer && (options & Team) != 0) {
@@ -93,7 +98,7 @@ namespace RatTrainer {
         }
         void SyncListener(GameManager gm) {
             var net = NetworkManager.Singleton;
-            var next = (options & Team) != 0 && gm.LobbyVisibilityVar.Value == LobbyVisibility.Private
+            var next = (options & (Team|Supplies)) != 0 && gm.LobbyVisibilityVar.Value == LobbyVisibility.Private
                 ? net.CustomMessagingManager : null;
             if (messages == next && (next == null || hosting == gm.IsServer)) return;
             Unlisten();
@@ -111,7 +116,7 @@ namespace RatTrainer {
             }
         }
         int SendRequest(int cmd) {
-            if (messages == null || hosting || (cmd != 1 && cmd != 2)) return -13;
+            if (messages == null || hosting || !CanRequest(cmd)) return -13;
             pending = ++sequence;
             reply = Waiting;
             Send(NetworkManager.ServerClientId, pending, cmd);
@@ -119,7 +124,7 @@ namespace RatTrainer {
         }
         void Receive(ulong sender,FastBufferReader reader) {
             var gm = GameManager.instance;
-            if (active != this || !Fresh() || (options & Team)==0 || !Allowed(gm) ||
+            if (active != this || !Fresh() || (options & (Team|Supplies))==0 || !Allowed(gm) ||
                 gm.LobbyVisibilityVar.Value != LobbyVisibility.Private || reader.Length - reader.Position != 8 ||
                 hosting != gm.IsServer) return;
             byte[] bytes = new byte[8];
@@ -127,19 +132,26 @@ namespace RatTrainer {
             int id = BitConverter.ToInt32(bytes,0), cmd = BitConverter.ToInt32(bytes,4);
             if (!hosting) {
                 if (sender == NetworkManager.ServerClientId && pending != 0 && id == pending &&
-                    cmd >= -16 && cmd <= 81) { pending = 0; reply = cmd; }
+                    cmd >= -35 && cmd <= 81) { pending = 0; reply = cmd; }
                 return;
             }
-            if (sender == NetworkManager.ServerClientId || (cmd != 1 && cmd != 2) ||
+            if (sender == NetworkManager.ServerClientId || !CanRequest(cmd) ||
                 !NetworkManager.Singleton.ConnectedClients.ContainsKey(sender)) return;
             float previous;
-            if (lastUse.TryGetValue(sender, out previous) && Time.unscaledTime - previous < 1f) return;
+            if (lastUse.TryGetValue(sender, out previous) && Time.unscaledTime - previous < 1f) {
+                Send(sender,id,-35); return;
+            }
             lastUse[sender] = Time.unscaledTime;
-            var rat = gm.GetControlledPlayerControllerForClient(sender) as RatController;
+            var pc = gm.GetControlledPlayerControllerForClient(sender);
+            var rat = pc as RatController;
             int result = -2;
-            if (rat != null && rat.IsSpawned && rat.isActiveAndEnabled && rat.OwnerClientId == sender && !rat.IsStunnedOrDead()) {
+            if (pc != null && pc.IsSpawned && pc.isActiveAndEnabled && pc.OwnerClientId == sender) {
                 try {
-                    result = cmd == 1 ? SolveNearest(rat.transform.position,true) : Pull(rat,Range(),false);
+                    if (SharedTool(cmd)) {
+                        result = !Ready(pc) ? -19 : cmd >= 60 ? Spawn(pc,cmd-60) : ChangeFood(pc,cmd);
+                    } else if (rat != null && !rat.IsStunnedOrDead()) {
+                        result = cmd == 1 ? SolveNearest(rat.transform.position,true) : Pull(rat,Range(),false);
+                    }
                 } catch (Exception) { result = -10; }
             }
             Send(sender, id, result);
@@ -215,9 +227,9 @@ namespace RatTrainer {
             return rat.HeldObject == chosen ? 0 : -11;
         }
 
-        static int Range() { return Mathf.Clamp(options >> 8, 5, 100); }
+        static int Range() { return Mathf.Clamp((options >> 8)&127, 5, 100); }
         static bool Fresh() {
-            return (options & 31) != 0 && unchecked((uint)(Environment.TickCount - heartbeat)) < 3000;
+            return (options & AllFeatures) != 0 && unchecked((uint)(Environment.TickCount - heartbeat)) < 3000;
         }
         // Only one ordinary interaction can be in flight. Wait for the game's
         // synchronized cell / held object before advancing or reporting success.
@@ -259,7 +271,7 @@ namespace RatTrainer {
             due = deadline = Time.unscaledTime;
             options |= Running;
             result = 300;
-            progress = board != null ? "SUDOKU   /   START" : "FOOD   /   AIM";
+            progress = board != null ? "数独求解中" : "正在瞄准";
             return 203;
         }
         void RestoreReach() {
@@ -273,9 +285,9 @@ namespace RatTrainer {
             cells = null;
             wanted = null;
             puzzle = null;
-            progress = code==204 ? "SUDOKU   /   SOLVED" : code==205 ? "FOOD   /   HELD" :
-                code==-14 ? "FOOD   /   NO TARGET" : code==-18 ? "SUDOKU   /   MOVE CLOSER" :
-                code==-17 ? "SUDOKU   /   SYNC LOST" : code==-11 ? "FOOD   /   NO SYNC" : "STOPPED";
+            progress = code==204 ? "数独已完成" : code==205 ? "已拿到食物" :
+                code==-14 ? "未瞄准食物" : code==-18 ? "请靠近棋盘" :
+                code==-17 ? "数字未同步" : code==-11 ? "拾取未确认" : "已停止";
             result = code;
         }
         void Step(GameManager gm) {
@@ -291,7 +303,7 @@ namespace RatTrainer {
                     int status = Pull(actor,Range(),true);
                     if (status != 201) { Finish(status); return; }
                     deadline = now + 2.5f;
-                    progress = "FOOD   /   SYNC";
+                    progress = "正在拾取";
                 }
                 if (wanted != null && actor.HeldObject == wanted) Finish(205);
                 else if (now >= deadline || wanted == null || actor.HeldObject != null) Finish(-11);
@@ -319,12 +331,12 @@ namespace RatTrainer {
                 due = now + .125f;
                 if (result != 301+cursor) {
                     result = 301+cursor;
-                    progress = "SUDOKU   /   " + (cursor+1) + " OF 81";
+                    progress = "数独  " + (cursor+1) + " / 81";
                 }
                 tile.StartInteract(actor);
                 return;
             }
-            if (result != 382) { result = 382; deadline = now+3f; progress = "SUDOKU   /   SYNC"; }
+            if (result != 382) { result = 382; deadline = now+3f; progress = "正在校验"; }
             else if (now >= deadline) Finish(-6);
         }
         bool Reachable(SudokuNumberInteractable tile) {
@@ -342,17 +354,18 @@ namespace RatTrainer {
         // One snapshot for both the task cards and the HUD. The low two
         // 5-bit fields are goal IDs + 1. The high field is the 4-digit clue + 1.
         static readonly string[] Names = {
-            "MENS WC","CABLES","SAFE","PC","SINK","RING","TRAPS","BOTTLE","WC SINK",
-            "WOMENS WC","SIGN","BEER","BELL","TAPE","PHONE","PILL","CANDLES","ALARM","GAS"
+            "男厕","电缆","保险箱","电脑","水槽","戒指","捕鼠夹","瓶子","洗手池",
+            "女厕","预订牌","啤酒","铃铛","磁带","电话","安眠药","蜡烛","警报","燃气"
         };
         static string GoalName(GameGoal goal) {
-            return (uint)goal < Names.Length ? Names[(int)goal] : "TASK";
+            return (uint)goal < Names.Length ? Names[(int)goal] : "任务";
         }
         struct Pin {
             public Transform target;
             public string caption;
             public Color tint;
             public float distance;
+            public int layer;
         }
         readonly List<Pin> pins = new List<Pin>(96);
         readonly List<Rect> occupied = new List<Rect>(40);
@@ -362,20 +375,20 @@ namespace RatTrainer {
         int lastOptions;
         string safeText;
         GUIStyle style;
+        static Font hudFont;
         Camera cameraView;
         Vector3 origin;
-        static readonly Color teal = new Color(.44f,1f,.86f);
-        static readonly Color amber = new Color(1f,.82f,.37f);
-        static readonly Color blue = new Color(.48f,.82f,1f);
-        static readonly Color red = new Color(1f,.44f,.48f);
-        static readonly Color lilac = new Color(.82f,.66f,1f);
-        static readonly Color ink = new Color(.035f,.065f,.12f,.88f);
-        static readonly Color shadow = new Color(0,0,0,.36f);
+        static readonly Color neutral = new Color(.97f,.97f,.97f);
+        static readonly Color muted = new Color(.82f,.82f,.82f);
+        static readonly Color warning = new Color(.08f,.08f,.08f);
+        static readonly Color ink = new Color(.055f,.055f,.055f,.85f);
+        static readonly Color shadow = new Color(0,0,0,.28f);
 
-        void Add(Transform target,string caption,Color tint) {
+        void Add(Transform target,string caption,Color tint,int layer=Goals) {
             float d = Vector3.Distance(origin,target.position);
-            if (d <= Range()) pins.Add(new Pin {target=target,distance=d,tint=tint,
-                caption=caption+"   "+d.ToString("0.0")+"m"});
+            if (d<=Range() && layer==Goals && (options & Radar)!=0) Track(target.position,GoalDot,caption);
+            if (d <= Range()) pins.Add(new Pin {target=target,distance=d,tint=tint,layer=layer,
+                caption=caption+"   "+d.ToString("0.0")+"米"});
         }
         void GoalsSnapshot(GameManager gm,bool scan) {
             var goals = gm.GetCurrentGoals();
@@ -389,18 +402,22 @@ namespace RatTrainer {
                     int digits;
                     if (code.Length == 4 && int.TryParse(code,out digits) && digits >= 0 && digits.ToString("D4")==code) {
                         packed |= (digits+1)<<10;
-                        safeText = "BAR SAFE    /    "+code;
+                        safeText = "保险箱   "+code;
                     }
                 }
             } else safe = null;
             details = packed;
-            foreach (var target in HighlightIfActive.All) {
+            for (int i=0;i<goals.Count && i<2;i++) {
+                try { hints[i]=HintFor(goals[i],scan); }
+                catch (Exception) { hints[i]=null; }
+            }
+            foreach (var target in HighlightIfActive.All) try {
                 if (target == null || !target.isActiveAndEnabled || !goals.Contains(target.Goal)) continue;
                 if (target.Goal == GameGoal.OpenSafe && safe != null) continue;
-                Add(target.transform,GoalName(target.Goal),lilac);
-            }
-            if (safe != null && !safe.WasCrackedVar.Value) Add(safe.transform,"SAFE",lilac);
-            if (gm.RatCage != null && gm.RatCage.isActiveAndEnabled) Add(gm.RatCage.transform,"CAGE",blue);
+                Add(target.transform,GoalName(target.Goal),neutral);
+            } catch (Exception) { nextScan=0; }
+            if (safe != null && !safe.WasCrackedVar.Value) Add(safe.transform,"保险箱",neutral);
+            if (gm.RatCage != null && gm.RatCage.isActiveAndEnabled) Add(gm.RatCage.transform,"笼子",neutral);
         }
         static int CompareDistance(Pin a,Pin b) { return a.distance.CompareTo(b.distance); }
         static readonly IComparer<Pin> byDistance = Comparer<Pin>.Create(CompareDistance);
@@ -409,51 +426,64 @@ namespace RatTrainer {
             bool changed = lastOptions != options;
             if (!changed && now < nextRefresh) return;
             lastOptions = options;
-            nextRefresh = now + .20f;
+            nextRefresh = now + ((options & (Radar|Alert))!=0 ? .10f : .18f);
             bool scan = changed || now >= nextScan;
-            if (scan) nextScan = now+1f;
+            if (scan) nextScan = now+.60f;
             pins.Clear();
             safeText = null;
             var local = gm.GetControlledPlayerController();
-            if (local == null) { details = 0; return; }
+            if (local == null) { details = 0; report="{}"; danger=hints[0]=hints[1]=null; dots.Clear(); return; }
             origin = local.transform.position;
-            if ((options & Goals)!=0) GoalsSnapshot(gm,scan);
+            BeginScan(gm,local,scan);
+            // Each layer can outlive individual objects while the scene is changing.
+            if ((options & Goals)!=0) {
+                try { GoalsSnapshot(gm,scan); }
+                catch (Exception) { details=0; safe=null; nextScan=0; }
+            }
             else { details = 0; safe = null; }
             pins.Sort(byDistance);
             int firstFood = pins.Count;
             if ((options & Food)!=0) {
-                if (scan) foods = FindObjectsByType<RatEatable>(FindObjectsSortMode.None);
-                if (foods != null) foreach (var item in foods) {
+                if (scan || foods==null) foods = FindObjectsByType<RatEatable>(FindObjectsSortMode.None);
+                if (foods != null) foreach (var item in foods) try {
                     if (!Free(item)) continue;
                     bool poison = item.IsPoisonedVar.Value;
-                    Add(item.transform,poison ? "TOXIC" : "FOOD",poison ? red : amber);
-                }
+                    Add(item.transform,poison ? "有毒" : "食物",poison ? warning : muted,Food);
+                } catch (Exception) { nextScan=0; }
                 pins.Sort(firstFood,pins.Count-firstFood,byDistance);
+                if ((options & Radar)!=0) for (int i=firstFood;i<pins.Count && dots.Count<64;i++) try {
+                    var pin=pins[i];
+                    if(pin.target!=null) Track(pin.target.position,pin.tint.Equals(warning)?ToxicDot:FoodDot,null);
+                } catch (Exception) { nextScan=0; }
             } else foods = null;
+            Publish();
         }
         void Update() {
             var gm = GameManager.instance;
             if (active != this || !Fresh() || !Allowed(gm)) {
                 Unlisten();
-                if (active == this) { Finish(-12); active = null; details = 0; fault = -12; }
+                if (active == this) { Finish(-12); active = null; report="{}"; details = waypoints = 0; fault = -12; }
                 Destroy(gameObject);
                 return;
             }
             try {
                 SyncListener(gm);
+                if (waypoints != 0 && (traveler == null || gm.GetControlledPlayerController() != traveler ||
+                    (options & Navigation)==0)) waypoints = 0;
                 Step(gm);
-                Refresh(gm);
             } catch (Exception) {
-                Finish(-10); fault = -10; details = 0;
-                Destroy(gameObject);
+                Finish(-10);
             }
+            // A despawning target must not unregister co-op or end a pending action.
+            try { Refresh(gm); }
+            catch (Exception) { nextScan=0; report="{}"; }
         }
 
         void Badge(Rect rect,float w,float h,string text,Color tint) {
             occupied.Add(rect);
             GUI.color = shadow;
             GUI.DrawTexture(new Rect(rect.x+1,rect.y+2,w,h),Texture2D.whiteTexture);
-            GUI.color = ink;
+            GUI.color = tint.Equals(warning) ? neutral : ink;
             GUI.DrawTexture(rect,Texture2D.whiteTexture);
             GUI.color = tint;
             GUI.DrawTexture(new Rect(rect.x,rect.y+3,3,h-6),Texture2D.whiteTexture);
@@ -462,20 +492,32 @@ namespace RatTrainer {
         void Mark(Vector3 world,string label,Color color) {
             var pos = cameraView.WorldToScreenPoint(world);
             if (pos.z <= 0 || pos.x < 0 || pos.x > Screen.width || pos.y < 0 || pos.y > Screen.height) return;
-            float h = style.fontSize + 9, w = style.fontSize * (.62f*label.Length+1.1f);
-            float x = Mathf.Clamp(pos.x-w/2,4,Screen.width-w-4), y = Screen.height-pos.y;
-            for (int slot=0;slot<3;slot++) {
-                float top = slot==0 ? y-h-5 : slot==1 ? y+5 : y-2*h-9;
-                Rect rect = new Rect(x,Mathf.Clamp(top,4,Screen.height-h-4),w,h);
-                bool free = true;
-                for (int i=0;i<occupied.Count;i++) if (occupied[i].Overlaps(rect)) { free=false; break; }
+            float h=style.fontSize+9, w=style.fontSize*(.64f*label.Length+3.0f);
+            float y=Screen.height-pos.y;
+            // Keep the point even when a full label will not fit. Label density
+            // scales with resolution and never removes an entire layer.
+            if (occupied.Count<labelBudget) for (int slot=0;slot<8;slot++) {
+                float left=pos.x-w/2;
+                float top=(slot%2==0 ? y-h-6 : y+6);
+                if (slot==2 || slot==3) top+=slot==2 ? -h-4 : h+4;
+                if (slot>=4) left+=slot<6 ? w+5 : -w-5;
+                Rect rect=new Rect(Mathf.Clamp(left,4,Screen.width-w-4),Mathf.Clamp(top,4,Screen.height-h-4),w,h);
+                bool free=true;
+                for (int i=0;i<occupied.Count;i++) if (occupied[i].Overlaps(rect)) { free=false;break; }
                 if (!free) continue;
                 Badge(rect,w,h,label,color);
-                GUI.DrawTexture(new Rect(pos.x-2,y-2,4,4),Texture2D.whiteTexture);
-                return;
+                if (slot>=4) {
+                    float edge=slot<6 ? rect.x : rect.x+w;
+                    Bar(Math.Min(edge,pos.x),y,Math.Abs(edge-pos.x),1,muted);
+                }
+                break;
             }
+            Bar(pos.x-3,y-3,6,6,ink);
+            Bar(pos.x-2,y-2,4,4,neutral);
         }
+        int labelBudget;
         void OnGUI() {
+            if ((options & (Players|Goals|Food|Running|ScoutMask))==0) return;
             if (Event.current.type != EventType.Repaint || active != this || !Fresh()) return;
             var gm = GameManager.instance;
             if (!Allowed(gm) || GameCamera.instance == null) return;
@@ -489,6 +531,8 @@ namespace RatTrainer {
                 GUI.depth = -500;
                 if (style == null) {
                     style = new GUIStyle(GUI.skin.label);
+                    if (hudFont == null) hudFont = Font.CreateDynamicFontFromOSFont(new string[]{"Microsoft YaHei UI","Microsoft YaHei","SimHei"},18);
+                    if (hudFont != null) style.font = hudFont;
                     style.alignment = TextAnchor.MiddleCenter;
                     style.normal.textColor = Color.white;
                     style.fontStyle = FontStyle.Bold;
@@ -496,12 +540,20 @@ namespace RatTrainer {
                 style.fontSize = Mathf.Clamp(Screen.height / 74,13,24);
                 occupied.Clear();
                 float h = style.fontSize + 11, w = style.fontSize*14f, x = (Screen.width-w)/2;
-                if (safeText != null && (options & Goals)!=0)
-                    Badge(new Rect(x,14,w,h),w,h,safeText,lilac);
+                labelBudget=Mathf.Clamp(Screen.width*Screen.height/(style.fontSize*style.fontSize*160),28,96);
+                try { DrawScope(h); } catch (Exception) { nextScan=0; }
+                if ((options & Goals)!=0) {
+                    float top=14;
+                    foreach (var hint in hints) if (!String.IsNullOrEmpty(hint)) {
+                        float width=Math.Max(w,style.fontSize*(hint.Length*.8f+2));
+                        Badge(new Rect((Screen.width-width)/2,top,width,h),width,h,hint,neutral);
+                        top+=h+4;
+                    }
+                }
                 if (progress != null && (options & Running)!=0)
-                    Badge(new Rect(x,Screen.height-h-55,w,h),w,h,progress,teal);
+                    Badge(new Rect(x,Screen.height-h-55,w,h),w,h,progress,neutral);
                 if ((options & Players) != 0) {
-                    foreach (var pc in gm.AllPlayerControllers) {
+                    foreach (var pc in gm.AllPlayerControllers) try {
                         if (pc == null || pc == local || !pc.isActiveAndEnabled || !pc.IsSpawned) continue;
                         var rat = pc as RatController;
                         if (rat != null && rat.RatStateVar.Value == RatController.RatState.Dead) continue;
@@ -509,16 +561,16 @@ namespace RatTrainer {
                         var cc = pc.CharacterController;
                         var point = cc != null && cc.enabled ? cc.bounds.center : pc.transform.position;
                         float d = Vector3.Distance(origin,point);
-                        if (d<=Range()) Mark(point,(rat != null ? "RAT   " : "CHEF   ")+d.ToString("0.0")+"m",rat != null ? teal : red);
-                    }
+                        if (d<=Range()) Mark(point,(rat != null ? "老鼠   " : "厨师   ")+d.ToString("0.0")+"米",rat != null ? neutral : warning);
+                    } catch (Exception) { nextScan=0; }
                 }
-                if (lastOptions == options) foreach (var pin in pins) {
-                    if (occupied.Count >= 36) break;
-                    if (pin.target != null) Mark(pin.target.position,pin.caption,pin.tint);
+                foreach (var pin in pins) {
+                    if ((options & pin.layer)==0) continue;
+                    try { if (pin.target!=null) Mark(pin.target.position,pin.caption,pin.tint); }
+                    catch (Exception) { nextScan=0; }
                 }
             } catch (Exception) {
-                Finish(-10); fault = -10; details = 0;
-                Destroy(gameObject);
+                style=null; nextScan=0;
             } finally {
                 GUI.color = previousColor;
                 GUI.depth = depth;
