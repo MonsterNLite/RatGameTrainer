@@ -1,218 +1,205 @@
 <p align="center">
-  <img src="docs/images/cover.png" width="100%" alt="小鼠助手 · 雷达与探索">
+  <a href="#快速开始"><img src="docs/images/cover.png" width="100%" alt="小鼠助手 · Rat Game Trainer · 按 Home 呼出或收起面板"></a>
 </p>
 
 <p align="center">
-  <strong>Rat Game 中文修改器 · v2.5.0</strong><br>
-  <sub>Windows x64　·　黑白磨砂面板　·　适配 68 配列键盘</sub>
+  <strong>Rat Game 开源中文修改器</strong><br>
+  用雷达找目标，按快捷键飞行和传送。
 </p>
 
 <p align="center">
-  <a href="https://github.com/MonsterNLite/RatGameTrainer/releases/download/v2.5.0/RatGameTrainer.exe"><strong>↓ 下载 v2.5.0 单文件版</strong></a>
-  &nbsp; · &nbsp;
-  <a href="https://github.com/MonsterNLite/RatGameTrainer/releases/tag/v2.5.0">更新说明</a>
-  &nbsp; · &nbsp;
-  <a href="https://github.com/MonsterNLite/RatGameTrainer/releases/download/v2.5.0/SHA256SUMS.txt">SHA-256 校验文件</a>
-  &nbsp; · &nbsp;
-  <a href="LICENSE">GPL-3.0-only</a>
-</p>
-
-<p align="center">
-  <a href="#第一次使用">快速开始</a>　·
-  <a href="#雷达与预警">雷达</a>　·
-  <a href="#探索助手">探索</a>　·
-  <a href="#实用工具">工具与权限</a>　·
-  <a href="#界面导览">界面导览</a>　·
-  <a href="#快捷键">快捷键</a>　·
-  <a href="#从源码运行">源码构建</a>
-</p>
-
-<p align="center">
-  <a href="docs/images/panel.png"><img src="docs/images/panel.png" width="840" alt="小鼠助手的角色页，左侧调节角色状态，右侧设置移动和交互，底部显示生命、体力与饱食"></a>
+  <a href="https://github.com/MonsterNLite/RatGameTrainer/releases/latest/download/RatGameTrainer.exe"><img src="docs/images/download.png" width="276" alt="下载 RatGameTrainer.exe 单文件版，适用于 Windows x64"></a>
   <br>
-  <sub>按 Home 呼出或收起面板。界面截图使用模拟对局数据，点击图片可查看原图。</sub>
+  <sub><a href="https://github.com/MonsterNLite/RatGameTrainer/releases/tag/v2.5.0">v2.5.0 更新说明</a> · <a href="https://github.com/MonsterNLite/RatGameTrainer/releases/latest/download/SHA256SUMS.txt">SHA-256 校验</a> · <a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
-
-## 第一次使用
-
-1. 退出旧版，下载并运行 [RatGameTrainer.exe](https://github.com/MonsterNLite/RatGameTrainer/releases/download/v2.5.0/RatGameTrainer.exe)。单文件版已包含运行环境，无需安装 Python。
-2. 启动 Rat Game，查看顶栏的连接状态和当前角色。游戏和修改器的启动顺序不限。建议使用窗口化或无边框全屏。
-3. 按 <kbd>Home</kbd> 切换面板。在「角色」页拖动滑块或用滚轮微调，右键单击滑轨或点击数值可还原单项设置。
-4. 收起面板后，已开启的功能会继续运行。按 <kbd>Alt</kbd> + <kbd>0</kbd> 重置功能，保存的方案会保留。
-
-> [!IMPORTANT]
-> 请仅在单人游戏或所有参与者同意的私人对局中使用。无限饱食、笼门秒开和结算操作仅供房主使用。测试模式可能改变死亡和饥饿判定。重置无法撤销已同步的棋盘、物品或结算结果。
-
-### v2.5.0 更新速览
-
-| 想做什么 | 去哪里 |
-| --- | --- |
-| 看附近的厨师、老鼠和陷阱 | 「雷达」开启小地图与危险预警，按 <kbd>Alt</kbd> + <kbd>M</kbd> 快速开关雷达 |
-| 查看密码、剪线顺序和其他线索 | 「探索」开启任务详情与笼子，右栏显示本局任务 |
-| 记录位置、传送、寻找物品或处理食物 | 「工具」选择传送、物品或食物，参见[成员与房主权限表](#实用工具) |
-| 调整空中操控和搬运加速度 | 「角色」选择老鼠。第一人称灵敏度、跟随距离和自由镜头速度在「镜头」里 |
-| 排查标记只剩点、文字消失 | 查看[标记显示与排查](#标记显示与排查) |
-
-## 雷达与预警
 
 <p align="center">
-  <a href="docs/images/radar.png"><img src="docs/images/radar.png" width="840" alt="黑白雷达面板，带有周围目标的分类图例和右前方捕鼠夹预警"></a>
-  <br>
-  <sub>雷达与距离预警 · 模拟数据</sub>
+  <a href="#快速开始">上手</a> · <a href="#雷达与任务">探索</a> · <a href="#飞行与传送">移动</a> · <a href="#联机权限">联机</a> · <a href="#快捷键">键位</a> · <a href="#常见问题">答疑</a>
 </p>
 
-进入单人或私人对局，按 <kbd>Alt</kbd> + <kbd>M</kbd> 开启右上角雷达。**正上方是镜头前方**。大实心方块代表其他老鼠，空心方块代表厨师，十字代表陷阱或有毒食物。想查看任务和食物时，在「探索」里打开对应图层，雷达会增加任务短线和食物小点。
+## 快速开始
 
-| 操作 | 效果 |
-| --- | --- |
-| <kbd>Alt</kbd> + <kbd>N</kbd> | 标出尚未触发的捕鼠夹和仍有电的电击陷阱 |
-| <kbd>Alt</kbd> + <kbd>P</kbd> | 显示中心准星，可单独开启 |
-| 雷达 → 危险预警 | 在准星下方显示最近的陷阱或厨师的方位及距离。可调范围 2 至 25 米，默认 8 米 |
-| 雷达 → 探索半径 | 与探索页共用。默认 30 米，可调范围 5 至 100 米 |
+1. 下载并运行 [RatGameTrainer.exe](https://github.com/MonsterNLite/RatGameTrainer/releases/latest/download/RatGameTrainer.exe)。无需安装 Python。升级前请先退出旧版。
+2. 进入**单人对局或全员同意的私人房间**。按 <kbd>Home</kbd> 打开面板，在顶栏确认身份和角色。
+3. 按 <kbd>Alt</kbd> + <kbd>M</kbd> 打开雷达，再按 <kbd>Home</kbd> 收起面板。右上角的雷达会随镜头转动。
 
-雷达、预警、准星和透视只在本机显示。成员可以独立使用，房主无需安装。雷达最多显示 64 个目标，优先保留角色和陷阱。
+> [!TIP]
+> 收起面板后功能继续运行。<kbd>Alt</kbd> + <kbd>0</kbd> 可重置功能、保留方案。已同步的对局变化无法撤销。
 
-## 探索助手
+## 雷达与任务
 
-进入单人或私人对局后，按 <kbd>Home</kbd> 选择 **探索**。大厅里的操作按钮呈灰色。数独和拾取需要操控清醒的老鼠。
+**右前方 6.2 米有捕鼠夹，厨师在左后方。** 绕开陷阱去吧台时，就能先看一眼保险箱密码。
 
 <p align="center">
-  <a href="docs/images/member.png"><img src="docs/images/member.png" width="840" alt="探索页同时显示吧台保险箱密码和储藏室剪线顺序"></a>
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/images/guide-mobile.png">
+    <img src="docs/images/guide.png" width="100%" alt="模拟对局图解。右前方 6.2 米有捕鼠夹，左后方的空心方块是厨师。吧台保险箱密码为 7163，储藏室剪线顺序为蓝、红、紫。">
+  </picture>
   <br>
-  <sub>私人对局成员视图 · 图中的密码和线色顺序仅作演示</sub>
+  <sub>图解使用示例数据，密码和线色以本局为准。查看面板原图　<a href="docs/images/radar.png">雷达</a>　·　<a href="docs/images/member.png">探索</a></sub>
 </p>
 
-### 选择操作方式
+**先看方向。** 雷达正上方始终是镜头前方。实心方块是其他老鼠，空心方块是厨师，十字代表陷阱或有毒食物。打开「探索」里的任务和食物图层后，还能看到代表任务的短线和代表食物的小点。
 
-| 操作 | 成员独立使用 · 默认 | 房主或双方开启协作 |
-| --- | --- | --- |
-| <kbd>Alt</kbd> + <kbd>B</kbd> 数独 | 对准可填格启动逐格填写，再按一次停止。移开准星启动则预览答案 | 由房主填写离操作者最近的未完成棋盘，保留锁定数字 |
-| <kbd>Alt</kbd> + <kbd>Q</kbd> 食物 | 空手用第一人称瞄准范围内的无毒食物 | 按房主设定的半径，选取离操作者最近的可拾取无毒食物 |
+**再看距离。** 「雷达 → 危险预警」会在准星下方提示最近的厨师或陷阱。默认预警距离是 **8 米**，可以调到 2～25 米。雷达与探索共用 **30 米**的默认半径，可调范围是 5～100 米。
 
-**成员独立使用**时保持「房间协作」关闭，房主无需安装。第一次启动数独需要确认。靠近棋盘并让所有可填格都在交互距离内。程序每点一次数字就等待游戏同步，填写时间取决于题面和网络。走远、被抓或同步超时会中止，已经填入的数字会保留。
-
-**远距瞄准拾取**会临时扩大第一人称交互距离，随后恢复原值。如果目标被挡住，请调整位置。被抓住、躲藏或手中有物品时无法拾取。已被持有、正在交互或藏有老鼠的食物会被跳过。
-
-**房间协作**默认关闭。房主和成员约定好后，在私人对局中分别启动同一版本，打开 **探索 → 房间协作** 并确认。房主开启后，房间内使用同版并开启协作的成员都能发送请求。退出对局或重置时会关闭协作，保存方案也不会记录这个开关。
-
-> [!IMPORTANT]
-> 自动填写会改变共享棋盘，可能触发 Steam 成就。成员只想查看答案时，请先关闭协作，移开准星后按 <kbd>Alt</kbd> + <kbd>B</kbd>，再次按下即可收起。
-
-### 任务与画面标记
-
-打开 **任务详情与笼子**，右栏就会显示本局任务。遇到「打开保险箱」时，任务卡片和游戏画面顶部的「保险箱」提示会显示四位密码。密码随本局数据更新，超出标记半径也能查看。
-
-| 开关 | 游戏内显示 |
-| --- | --- |
-| 角色透视 · <kbd>Alt</kbd> + <kbd>X</kbd> | 显示其他老鼠和厨师，厨师使用白底标记 |
-| 食物透视 | 显示食物距离，有毒食物使用白底「有毒」标记 |
-| 任务详情与笼子 | 显示当前任务名称、地点、提示、笼子和保险箱密码 |
-
-### 本局解谜线索
-
-| 当前任务 | 面板与游戏内提示 |
-| --- | --- |
-| 吧台保险箱 | 四位密码，保留开头的 0 |
-| 储藏室配电箱 | 从下一根线开始，最多显示六根线的颜色顺序 |
-| 后办公室电脑 | 当前加法题及答案 |
-| 恶作剧电话 | 本局目标号码 |
-| 熄灭蜡烛 | 已熄灭数量和目标数量 |
-
-### 标记显示与排查
-
-- **只有点，没有文字**　目标密集时，标签会尝试八个位置。没有空位或到达文字上限时，仍会保留定位点。稍微转动镜头可让重叠的标记分开。
-- **看不到任务或食物**　在「探索」里打开对应图层，并检查探索半径。游戏中的文字标记只绘制在视野内。被拿走、正在交互或藏有老鼠的食物会被跳过。
-- **切换选项或场景后标记消失**　新版按图层刷新，单个目标失效时继续绘制其他目标。场景切换时会尝试恢复纯本地绘制，不会重复执行拾取或物品请求。离开对局后需要重新启用。
-
-> [!NOTE]
-> 已通过 Windows 面板与热键测试、110 项探索和工具模拟检查，以及 100 盘数独求解测试。密集场景模拟中，60 个目标都保留了定位点。权限表按程序逻辑整理，新增功能和双端协作仍需在真实对局中验证。
-
-## 实用工具
-
-| 传送 | 物品 | 食物与急救 |
-| :---: | :---: | :---: |
-| [![本局位置和快速前往](docs/images/travel.png)](docs/images/travel.png) | [![物品选择与生成](docs/images/items.png)](docs/images/items.png) | [![处理食物与恢复状态](docs/images/food.png)](docs/images/food.png) |
-
-按 <kbd>Home</kbd> 选择 **工具**。「物品协作」默认关闭。成员和房主都在本局开启后，房主才能处理成员的物品请求。
-
-| 功能 | 成员独立使用 | 开启物品协作的成员 | 房主 |
-| --- | --- | --- | --- |
-| 记录位置、返回、准星传送 | 可用 | 可用 | 可用 |
-| 前往任务、笼子、出生点或附近食物 | 可用 | 可用 | 可用 |
-| 前往指定类型的现有物品 | 可用 | 可用 | 可用 |
-| 生成物品 | — | 请求房主生成 | 直接生成 |
-| 单份食物下毒 | 厨师持毒药瓶并瞄准 | 请求房主处理 | 直接处理 |
-| 单份食物消毒 | — | 请求房主处理 | 直接处理 |
-| 半径内批量下毒或消毒 | — | — | 确认后处理 |
-| 自身解毒、恢复生命和体力 | 仅老鼠 | 仅老鼠 | 仅老鼠 |
-
-**传送**只移动自己。先记录一个本局标记点，之后可随时前往。成功传送会保留上一个位置，换角色、重置或离开对局会清除记录。准星传送使用探索半径。游戏不允许角色同步位置、目标没有落脚空间或没有可定位的任务物体时，传送会停止。
-
-**物品**可选三角奶酪、奶酪块、面包、饼干、番茄、洋葱、面包屑、钥匙、毒药瓶和电击陷阱。点击「前往最近物品」会在当前地图寻找空闲物品，跳过有毒食物。点击「生成一个」会在角色前方尝试生成，所选类型需要当前游戏版本提供对应资源。
-
-**物品协作**与「探索」里的「房间协作」相互独立。双方应使用相同版本。食物处理使用房主设置的半径，每名成员每秒最多一次协作操作。两项协作都不随方案保存。
-
-**食物与急救**中的「下毒」和「消毒」会改变房间内的食物状态，跳过被持有、有人躲藏或正在交互的物品。成员独立操作厨师时，需手持仍有使用次数的毒药瓶并保持瞄准，等待游戏完成交互。「自身解毒」只影响自己操控的老鼠，「恢复状态」还会补满生命和体力。
-
-## 界面导览
-
-| 角色控制 | 探索助手 |
-| :--- | :--- |
-| [![老鼠和厨师的角色控制](docs/images/panel.png)](docs/images/panel.png) | [![进入对局前的探索助手](docs/images/explore.png)](docs/images/explore.png) |
-| 分别设置老鼠和厨师的移动参数。空中操控可单独调节，搬运时可保持原有加速度。 | 进入对局后可切换标记和调整探索半径。大厅中的操作按钮呈灰色。 |
-
-| 飞行模式 | 镜头调节 |
-| :--- | :--- |
-| [![飞行速度、平滑升降和按住加速](docs/images/flight.png)](docs/images/flight.png) | [![老鼠、厨师和自由镜头的独立视野设置](docs/images/camera.png)](docs/images/camera.png) |
-| 升降速度可调至 **0.25× 至 3×**，平滑起步和临时加速可以分别关闭。 | 可分别调整四组视野、第一人称灵敏度、跟随距离和自由镜头速度。 |
-| **方案管理** | **快捷键设置** |
-| [![三组本地方案的保存和载入](docs/images/profiles.png)](docs/images/profiles.png) | [![适合 68 配列键盘的按键布局](docs/images/shortcuts.png)](docs/images/shortcuts.png) |
-| 三个槽位可保存开关、倍率和视野。每次启动后手动载入，复活和结算动作不会被保存。 | 在 **设置 → 快捷键** 中点选键位，再按字母或数字。重复键位自动交换，保留 Alt 前缀。 |
-
-### 飞行与悬停
-
-按 <kbd>Alt</kbd> + <kbd>F</kbd> 开启飞行，水平移动沿用游戏原有按键。室内可从 **0.5×** 开始，开阔场地可试用默认的 **1×**。
-
-| <kbd>Space</kbd> | <kbd>Ctrl</kbd> | <kbd>Shift</kbd> | 松开升降键 |
-| :---: | :---: | :---: | :---: |
-| 上升 | 下降 | 按住临时加速至 1.8× | 悬停 |
-
-切出游戏会停止升降。关闭飞行后重力恢复，建议先降到地面附近。
-
-## 快捷键
-
-<kbd>Home</kbd> 是全局快捷键，在其他应用中也会响应。下表中的 24 组 Alt 组合仅在游戏或修改器位于前台时生效。可在「设置 → 快捷键」中换绑，旧版的自定义键位会保留。
-
-| 默认按键 | 功能 | 默认按键 | 功能 |
-| --- | --- | --- | --- |
-| <kbd>Alt</kbd> + <kbd>1</kbd> | 无敌锁血 | <kbd>Alt</kbd> + <kbd>F</kbd> | 开关飞行 |
-| <kbd>Alt</kbd> + <kbd>2</kbd> | 无限冲刺 | <kbd>Alt</kbd> + <kbd>R</kbd> | 请求复活或解除眩晕 |
-| <kbd>Alt</kbd> + <kbd>3</kbd> | 无限饱食 · 仅房主 | <kbd>Alt</kbd> + <kbd>G</kbd> | 笼门秒开 · 仅房主 |
-| <kbd>Alt</kbd> + <kbd>4</kbd> | 移速在 1× 至 5× 之间循环 | <kbd>Alt</kbd> + <kbd>T</kbd> | 开关测试模式 |
-| <kbd>Alt</kbd> + <kbd>5</kbd> | 恢复移动、空中操控与搬运，关闭飞行 | <kbd>Alt</kbd> + <kbd>V</kbd> | 测试模式下切换自由镜头 |
-| <kbd>Alt</kbd> + <kbd>0</kbd> | 重置全部功能，保留方案 | <kbd>Alt</kbd> + <kbd>C</kbd> | 开关稳定镜头 |
-| <kbd>Alt</kbd> + <kbd>B</kbd> | 数独填写或答案 | <kbd>Alt</kbd> + <kbd>Q</kbd> | 食物拾取 |
-| <kbd>Alt</kbd> + <kbd>X</kbd> | 角色透视 | <kbd>Alt</kbd> + <kbd>P</kbd> | 中心准星 |
-| <kbd>Alt</kbd> + <kbd>M</kbd> | 小地图雷达 | <kbd>Alt</kbd> + <kbd>N</kbd> | 陷阱透视 |
-| <kbd>Alt</kbd> + <kbd>Z</kbd> | 记录位置 | <kbd>Alt</kbd> + <kbd>E</kbd> | 前往标记 |
-| <kbd>Alt</kbd> + <kbd>Y</kbd> | 准星传送 | <kbd>Alt</kbd> + <kbd>H</kbd> | 自身解毒 |
-| <kbd>Alt</kbd> + <kbd>J</kbd> | 单份食物下毒 | <kbd>Alt</kbd> + <kbd>K</kbd> | 单份食物消毒 |
+**最后看任务。** 打开「探索 → 任务详情与笼子」，面板右栏和游戏画面顶部会显示本局线索。即使保险箱在标记范围外，也能查看密码。
 
 <details>
-<summary><strong>面板操作与配置文件</strong></summary>
+<summary><strong>查看五种动态线索及探索面板</strong></summary>
 
-- 拖动标题栏空白处移动窗口。右上角依次是置顶、最小化、退出。<kbd>Esc</kbd> 可以取消弹窗或收起面板。
-- <kbd>Tab</kbd> 和 <kbd>Shift</kbd> + <kbd>Tab</kbd> 可在控件间切换，用左右方向键调整选中的滑块。
-- 老鼠和厨师标签用于编辑对应配置。若希望面板自动切换到当前角色，可在设置中打开 **跟随当前角色**。
-- 偏好和本地方案保存在 `%LOCALAPPDATA%\RatGameTrainer\settings.json`。如需迁移，请在退出程序后复制此文件。
-- 磨砂效果依赖系统桌面合成。关闭 **磨砂玻璃** 可切换为深色实底。
+| 任务 | 能看到什么 |
+| --- | --- |
+| 打开保险箱 | 四位密码，保留开头的 0 |
+| 咬断电缆 | 从下一根开始的剪线顺序，最多显示六根线 |
+| 入侵电脑 | 屏幕上的加法题及答案 |
+| 恶作剧电话 | 本局需要拨打的号码 |
+| 熄灭蜡烛 | 已熄灭数量和目标数量 |
+
+[![探索面板中的两项模拟任务与成员操作](docs/images/member.png)](docs/images/member.png)
+
+</details>
+
+## 飞行与传送
+
+<p align="center">
+  <a href="docs/images/flight.png"><img width="49%" src="docs/images/flight.png" alt="飞行页，可调升降速度、平滑升降和临时加速"></a>
+  <a href="docs/images/travel.png"><img width="49%" src="docs/images/travel.png" alt="工具页，可记录位置、返回上次位置或前往任务目标"></a>
+  <br>
+  <sub>飞行控制与传送面板 · 截图使用模拟数据，点击可查看原图</sub>
+</p>
+
+**室内飞行**　按 <kbd>Alt</kbd> + <kbd>F</kbd> 开启飞行，水平移动沿用游戏按键。用 <kbd>Space</kbd> 上升、<kbd>Ctrl</kbd> 下降，松开即可悬停。建议在室内先试 **0.5×**，熟悉后再调快。开启「按住加速」后，升降时按住 <kbd>Shift</kbd> 可临时提速至 1.8 倍。切出游戏会停止升降。关闭飞行前先靠近地面，避免恢复重力后跌落。
+
+**记住回程**　在出发点按 <kbd>Alt</kbd> + <kbd>Z</kbd> 记录位置，探索后按 <kbd>Alt</kbd> + <kbd>E</kbd> 回到标记。传送后想回到刚才的位置，点「工具 → 传送 → 返回上次」。换角色、重置或离开对局会清除位置记录。
+
+**前往目标**　按 <kbd>Alt</kbd> + <kbd>Y</kbd> 前往准星落点，最远距离取决于探索半径。也可直接选择笼子、出生点、无毒食物或本局任务。找不到可站立的位置，或游戏不允许当前角色同步位置时，传送会停止。
+
+<details>
+<summary><strong>调整角色、镜头和三组本地方案</strong></summary>
+
+| [角色](docs/images/panel.png) | [镜头](docs/images/camera.png) |
+| :--- | :--- |
+| [![角色状态、移动与交互](docs/images/panel.png)](docs/images/panel.png) | [![四种视野和镜头控制](docs/images/camera.png)](docs/images/camera.png) |
+| 老鼠可调跳跃、空中操控、搬运加速度和交互距离。厨师可调移速与抓取距离。 | 分别调整老鼠第一、第三人称、厨师和自由镜头的视野，也可调整灵敏度、跟随距离与自由镜头速度。 |
+
+拖动滑杆改变数值，滚轮微调，右键单击滑轨或点击右侧数值还原单项。切换老鼠和厨师标签只会切换编辑对象。希望面板跟随游戏角色时，打开「设置 → 跟随当前角色」。
+
+[方案页](docs/images/profiles.png)有三个本地槽位，可以分别保存常用开关、倍率和视野。启动后手动载入。复活、结算等一次性操作及两项协作开关不会随方案保存。
+
+</details>
+
+## 联机权限
+
+**只有成员安装时，也能看雷达、查线索、逐格填数独和瞄准拾取。** 房间协作和物品协作默认关闭。
+
+| 操作 | 成员独立使用 | 房主或双方协作 |
+| --- | --- | --- |
+| 雷达、透视与提示 | 仅本机显示 | 仅本机显示 |
+| 数独 | 逐格填写或预览答案 | 房主填写最近的未完成棋盘 |
+| 拾取食物 | 空手用第一人称瞄准无毒食物 | 吸取房主设定范围内最近的无毒食物 |
+| 传送与寻物 | 只移动自己 | 只移动自己 |
+| 生成物品 | 不可用 | 房主生成，成员可请求 |
+| 单份食物下毒 | 厨师手持可用毒药瓶并瞄准 | 房主处理，成员可请求 |
+| 单份食物消毒 | 不可用 | 房主处理，成员可请求 |
+
+**仅房主可用**　范围下毒或消毒、无限饱食、笼门秒开和对局结算。
+
+<details>
+<summary><strong>成员如何只看数独答案，或让程序自动填写？</strong></summary>
+
+保持「探索 → 房间协作」关闭，操控清醒的老鼠靠近棋盘。首次启动数独时需要确认。
+
+- **只看答案**　让准星离开棋盘格，再按 <kbd>Alt</kbd> + <kbd>B</kbd>。再次按下可收起答案。
+- **逐格填写**　对准可填格，按同一组合键。保持所有可填格都在交互距离内。程序会等待游戏确认每次输入，耗时取决于题面和网络。再次按键可中止，已同步的数字会保留。
+- **远距拾取**　切到第一人称，空手瞄准范围内的无毒食物，按 <kbd>Alt</kbd> + <kbd>Q</kbd>。被抓、躲藏或目标受阻时无法拾取。
+
+自动填写会改变共享棋盘，可能触发 Steam 成就。
 
 </details>
 
 <details>
-<summary><strong>校验下载文件</strong></summary>
+<summary><strong>如何开启协作、生成物品或处理食物？</strong></summary>
 
-从同一版本的 [发布页](https://github.com/MonsterNLite/RatGameTrainer/releases/tag/v2.5.0) 下载 `SHA256SUMS.txt`，放在 EXE 旁边。在该目录打开 PowerShell，运行下列命令。输出 `True` 表示两者一致。
+房主和成员使用相同版本，在私人对局中分别打开需要的开关并确认。两项协作相互独立，默认关闭，每位成员每秒最多发起一次有效协作请求。
+
+- **探索 → 房间协作**　允许成员请求房主填写数独或吸取食物。
+- **工具 → 物品协作**　允许成员请求生成物品，或对最近的一份符合条件的食物下毒、消毒。食物处理使用房主的探索半径。
+
+<p align="center">
+  <a href="docs/images/items.png"><img src="docs/images/items.png" width="49%" alt="选择物品、生成一个或前往最近物品"></a>
+  <a href="docs/images/food.png"><img src="docs/images/food.png" width="49%" alt="处理单份与范围内食物、解毒和恢复状态"></a>
+</p>
+
+「物品」提供三角奶酪、奶酪块、面包、饼干、番茄、洋葱、面包屑、钥匙、毒药瓶和电击陷阱。「前往最近物品」查找地图上的空闲物品并跳过有毒食物。「生成一个」会尝试在角色前方生成对应物品，具体类型取决于游戏版本。
+
+「食物」会跳过被持有、有人躲藏或正在交互的食物。老鼠使用「自身解毒」可清除中毒，「恢复状态」还会补满生命与体力。
+
+</details>
+
+## 快捷键
+
+<kbd>Home</kbd> 单独按，在其他应用中也能唤出面板。其余白色功能键配合 <kbd>Alt</kbd> 使用，仅在游戏或小鼠助手位于前台时生效。
+
+[![68 配列默认键位。右上角 Home 切换面板，按住 Alt 搭配高亮的数字或字母键操作。完整文字表见下方。](docs/images/keymap.png)](docs/images/keymap.png)
+
+<details>
+<summary><strong>展开全部 24 组默认快捷键</strong></summary>
+
+| 按键 | 操作 | 按键 | 操作 |
+| --- | --- | --- | --- |
+| `Alt + 1` | 无敌锁血 | `Alt + F` | 开关飞行 |
+| `Alt + 2` | 无限冲刺 | `Alt + R` | 请求复活或解除眩晕 |
+| `Alt + 3` | 无限饱食，仅房主 | `Alt + G` | 笼门秒开，仅房主 |
+| `Alt + 4` | 循环切换 1～5 倍移速 | `Alt + T` | 开关测试模式 |
+| `Alt + 5` | 还原移动参数并关闭飞行 | `Alt + V` | 测试模式下切换自由镜头 |
+| `Alt + 0` | 重置功能，保留方案 | `Alt + C` | 开关稳定镜头 |
+| `Alt + B` | 数独填写或预览 | `Alt + Q` | 拾取食物 |
+| `Alt + X` | 角色透视 | `Alt + P` | 中心准星 |
+| `Alt + M` | 小地图雷达 | `Alt + N` | 陷阱透视 |
+| `Alt + Z` | 记录当前位置 | `Alt + E` | 前往标记 |
+| `Alt + Y` | 准星传送 | `Alt + H` | 自身解毒 |
+| `Alt + J` | 单份食物下毒 | `Alt + K` | 单份食物消毒 |
+
+测试模式可能改变死亡和饥饿判定。成员使用测试模式时仅能操作本地镜头。
+
+</details>
+
+在[设置 → 快捷键](docs/images/shortcuts.png)中点选要修改的按键，再按字母或数字。重复键位会自动交换，保留 `Alt` 前缀。重新打开程序时会沿用上次的自定义键位。
+
+## 常见问题
+
+<details>
+<summary><strong>为什么雷达或探索按钮是灰色的？</strong></summary>
+
+[大厅里的面板](docs/images/explore.png)会锁定探索操作。进入单人或私人对局后检查顶栏身份。数独和食物拾取需要操控清醒的老鼠，部分工具还需要空手或等上次操作结束。
+
+</details>
+
+<details>
+<summary><strong>为什么部分标记消失，或只剩一个点？</strong></summary>
+
+先确认对应图层已开启，目标在探索半径内。场景文字只显示在视野内，转动镜头或拉开一点距离能让重叠标签分开。食物被拿走、正在交互或藏有老鼠时会被跳过。
+
+同屏目标密集时，标签会尝试八个不同位置。没有空位时保留定位点。雷达最多显示 64 个目标，优先保留角色和陷阱。离开对局后需要重新打开图层。
+
+</details>
+
+<details>
+<summary><strong>如何恢复设置或迁移方案？</strong></summary>
+
+按 <kbd>Alt</kbd> + <kbd>5</kbd> 恢复移速、跳跃、空中操控和搬运设置，同时关闭飞行。换电脑时，先退出程序，再复制以下文件到新电脑的同一相对路径。
+
+```text
+%LOCALAPPDATA%\RatGameTrainer\settings.json
+```
+
+</details>
+
+<details>
+<summary><strong>如何校验下载的 EXE？</strong></summary>
+
+从[同一个发布版本](https://github.com/MonsterNLite/RatGameTrainer/releases/latest)下载 `RatGameTrainer.exe` 和 `SHA256SUMS.txt`。在两个文件所在的目录打开 PowerShell，运行以下命令，输出 `True` 表示一致。
 
 ```powershell
 $expected = ((Get-Content .\SHA256SUMS.txt -First 1) -split '\s+')[0]
@@ -221,46 +208,10 @@ $expected = ((Get-Content .\SHA256SUMS.txt -First 1) -split '\s+')[0]
 
 </details>
 
-## 从源码运行
+## 开发与反馈
 
-开发环境为 Windows x64 和 Python 3.13。运行离线界面预览无需启动游戏，约 12 秒后自动关闭。
+[从源码运行、测试和打包](docs/BUILD.md)　·　[提交问题](https://github.com/MonsterNLite/RatGameTrainer/issues/new)　·　[查看历史版本](https://github.com/MonsterNLite/RatGameTrainer/releases)
 
-```powershell
-python -m pip install -r requirements.txt
-python src/trainer.py --preview
-```
+v2.5.0 已通过 Windows 面板与热键测试、110 项离线模拟检查和 100 盘数独求解测试。新增功能和双端协作仍需在真实对局中验证。反馈问题时，请附上游戏版本、助手版本、房主或成员身份以及复现步骤。
 
-探索模块需要本机 Rat Game 的托管程序集和 .NET Framework 4.x C# 编译器。请在项目根目录运行下列命令。将示例路径替换为本机游戏的 `Managed` 目录。仓库位于游戏目录下时可省略 `-Managed` 参数。
-
-```powershell
-.\build_explore.ps1 -Managed 'C:\Program Files (x86)\Steam\steamapps\common\rat game\Rat Game_Data\Managed'
-python src/trainer.py
-```
-
-[Explore.cs](src/Explore.cs)、[Workshop.cs](src/Workshop.cs)、[Scout.cs](src/Scout.cs) 和 [Sudoku.cs](src/Sudoku.cs) 生成的 `src/RatExplore25.dll` 会与界面一同打包。构建引用本地游戏程序集，发布包不含游戏程序集。
-
-界面、绘图、连接和游戏逻辑分别位于 [trainer.py](src/trainer.py)、[art.py](src/art.py)、[worker.py](src/worker.py) 和 [agent.js](src/agent.js)。
-
-<details>
-<summary><strong>离线测试与单文件打包</strong></summary>
-
-先退出其他修改器实例，释放 Home 热键。JavaScript 测试需要 Node.js。
-
-```powershell
-python test_ui.py
-node test_agent.js
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /out:SolverTests.exe src\Sudoku.cs test_sudoku.cs
-.\SolverTests.exe
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /optimize+ /out:ExploreTests.exe src\Sudoku.cs src\Explore.cs src\Workshop.cs src\Scout.cs test_explore.cs
-.\ExploreTests.exe
-.\build_explore.ps1
-python -m PyInstaller --noconfirm --distpath build/dist --workpath build/work RatGameTrainer.spec
-```
-
-生成文件位于 `build/dist/RatGameTrainer.exe`。修改 `agent.js` 后需要重新打包，EXE 才会包含更新后的脚本。
-
-</details>
-
-## 开源许可
-
-Rat Game Trainer 采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）发布。第三方依赖沿用各自的许可证。本项目的授权不涵盖 Rat Game 游戏本体及其资源。
+本项目采用 [GPL-3.0-only](LICENSE) 许可。第三方依赖沿用各自的许可，游戏本体及资源不在本项目授权范围内。
